@@ -66,12 +66,12 @@ function HeroCurve() {
     {
       name: "wide",
       viewBox: "0 0 1440 540",
-      d: "M -200 64 C 100 -22 310 0 460 102 S 690 126 842 216 S 1110 220 1250 332 S 1440 360 1630 462",
+      d: "M -200 128 C 40 220 220 50 420 140 S 690 260 860 190 S 1100 120 1280 110 S 1480 100 1630 70",
     },
     {
       name: "small",
       viewBox: "0 0 600 280",
-      d: "M -180 65 C -35 -6 65 12 140 76 S 275 66 355 120 S 485 103 565 173 S 685 180 800 244",
+      d: "M -180 146 C -20 195 60 26 156 98 S 304 174 388 116 S 524 90 604 56 S 730 20 800 4",
     },
   ];
   useEffect(() => {
@@ -89,7 +89,7 @@ function HeroCurve() {
         offset.current =
           (offset.current + Math.min(now - previous, 64) * 0.019) % 720;
         paths.current.forEach((path) =>
-          path?.setAttribute("startOffset", String(-offset.current)),
+          path?.setAttribute("startOffset", String(offset.current - 720)),
         );
       }
       previous = now;
@@ -124,7 +124,7 @@ function HeroCurve() {
                   paths.current[index] = element;
                 }}
                 href={`#${id}-${curve.name}`}
-                startOffset="0"
+                startOffset="-720"
                 textLength="4320"
                 lengthAdjust="spacing"
               >

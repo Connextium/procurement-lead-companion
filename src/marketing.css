@@ -901,6 +901,7 @@ body {
     font-size: 16px;
   }
   .curve-control {
+    top: 115px;
     right: 17px;
   }
   .overview-copy h1 {
@@ -1052,7 +1053,7 @@ body {
     padding: 150px 16px 26px;
   }
   .curve-control {
-    top: 14px;
+    top: 92px;
     right: 16px;
   }
   .curve-words {

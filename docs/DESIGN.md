@@ -1,6 +1,6 @@
 # Work Companion visual direction
 
-The public page uses a compact layout with Overview, How it works and Plans as continuous sections. The left pane stays available as scroll-aware section navigation; the existing public hash links still open the corresponding section. The hero uses an open SVG curve across the full content width, inspired by the white curved text treatment at https://luxurious-quail-621408.framer.app/#hero. Procurement wording moves along the curve; its pause control preserves the current position, and the animation stops under the visitor's reduced-motion preference. The hero contains no raster illustration or artwork card. The landing demo refers to a general commercial proposal.
+The public page uses a compact layout with Overview, How it works and Plans as continuous sections. The left pane stays available as scroll-aware section navigation; the existing public hash links still open the corresponding section. The hero uses an open SVG curve across the full content width, inspired by the white curved text treatment at https://luxurious-quail-621408.framer.app/#hero. The curve stays between the Overview header and the middle of the hero, rising toward its upper-right exit. Procurement wording flows toward that exit; its pause control preserves the current position, and the animation stops under the visitor's reduced-motion preference. The hero contains no raster illustration or artwork card. The landing demo refers to a general commercial proposal.
 
 ## Palette
 
