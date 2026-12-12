@@ -1,7 +1,74 @@
 # Work Companion
 
-A procurement work companion by Procurement Lead AI. One account opens authorized workspaces, with separate private Buyer and Supplier spaces for conversations, drafts and decision support.
+A procurement workplace by Procurement Lead AI. One account opens authorized organization workspaces, with separate private Buyer and Supplier spaces for conversations, documents, drafts and decisions. An organization can act as buyer in one relationship and supplier in another.
 
-This repository contains the React app, its server gateway and the configurable MCP agent integration layer. The Negotiation API and MCP service remain in [Negotiator-API-MCP-ExternalSupport](https://github.com/Connextium/Negotiator-API-MCP-ExternalSupport).
+This repository owns the React interface, Google sign-in gateway and configurable MCP agent integration layer. Negotiation execution and its API/MCP service remain in [Negotiator-API-MCP-ExternalSupport](https://github.com/Connextium/Negotiator-API-MCP-ExternalSupport).
 
-The first review edition includes a clearly labeled simulated sign-in journey. It does not use real Google credentials or collect payments.
+## Review the complete entry journey
+
+The demo starts at a public landing page inspired by the requested minimalist CleanOS reference. Follow **Log in → Continue with Google (Demo) → choose a workspace → open Buyer space or Supplier space**. The sign-in is clearly simulated and uses the fictional Avery Chen profile, without requesting Google credentials.
+
+Acme Electronics and Pacific Components each have Buyer and Supplier spaces. Conversations, case-specific Advisor threads, draft requisitions, quote drafts and review inputs are kept separately. Switching spaces preserves the previous space's work. Sign out through **Your account**; the private workplace routes return to the login flow.
+
+The review edition uses synthetic records and browser-local changes. It does not contact suppliers, run real negotiations or collect payments.
+
+## Run
+
+Use Node.js **22.18 or newer**; Node 24 is supported. From the repository root:
+
+```sh
+npm ci
+cp .env.example .env
+npm run build
+npm start
+```
+
+The Node gateway serves the application at `http://localhost:3100`. Without Auth settings, the live login option remains unavailable; **Continue with a demo profile** opens the complete sample journey.
+
+For a static review build whose Google button simulates the workflow:
+
+```sh
+VITE_SAMPLE_MODE=true npm run build
+```
+
+For frontend development, run the Node server and Vite in separate terminals. Set `APP_ORIGIN=http://localhost:5173` before starting the server, then open Vite's URL. Vite proxies `/api` to port 3100; the mutation origin must match `APP_ORIGIN` exactly.
+
+```sh
+npm start
+# In a second terminal:
+npm run dev
+```
+
+The static review is not a live API deployment. For connected use, build with `VITE_SAMPLE_MODE=false` and deploy the Node gateway plus `dist/` behind one HTTPS origin. See [activation requirements](docs/ACTIVATION.md).
+
+## Private spaces and authentication
+
+Buyer and Supplier are market-role contexts, separate from a person's identity and access permissions. Every active context comes from the verified user's membership list. The gateway resolves organization credentials and allowed MCP tools from that context; a UI label cannot grant another role or organization.
+
+The demo saves each user's workspace/role context in separate browser-local records. The connected foundation keeps context in memory during the page session and reads authoritative requisitions/documents from the existing API. Durable private conversations and drafts for live accounts require the server persistence milestone before production. See [the role-space model](docs/ROLE_SPACES.md).
+
+## Configure more MCP agents
+
+Set `AGENT_REGISTRY_FILE` to an operator-managed JSON catalog, or use `AGENT_REGISTRY_JSON`. The [example catalog](agents.example.json) contains two built-in profiles and an external-service template. Provision workspace-specific server credentials and approved read-only tools, then restart. The UI loads the agent catalog without a frontend change.
+
+See [agent configuration](docs/AGENT_REGISTRY.md) for role policies, discovery, credential references and the approval boundary for future action agents.
+
+## Validate
+
+```sh
+npm test
+npm run build
+npm run format:check
+```
+
+Tests cover membership and origin checks, Google PKCE initiation, principal-specific documents, decision idempotency, MCP compatibility, registry policy, document limits, simulated-session route guards and private-space preservation/isolation. They use local servers and synthetic fixtures. Production accounts, database access and Google credentials are not required.
+
+## Design and reserved work
+
+- [Role spaces and persistence](docs/ROLE_SPACES.md)
+- [Architecture and API mapping](docs/ARCHITECTURE.md)
+- [Google, organization and model activation](docs/ACTIVATION.md)
+- [Agent registry](docs/AGENT_REGISTRY.md)
+- [Stripe, credit ledger and production tasks](docs/RESERVED_TASKS.md)
+
+The interface uses a floating sidebar, neutral surfaces, rounded panels and restrained Figtree typography. Advisor remains alongside the work. Monthly/yearly plans and allowances are proposals until billing setup is complete.
