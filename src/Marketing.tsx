@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -11,7 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import briefImage from "./assets/brief-abstract.webp";
-import termsImage from "./assets/terms-abstract.webp";
+import termsImage from "./assets/terms-light-abstract.webp";
 import decisionImage from "./assets/decision-abstract.webp";
 
 export const marketingSections = [
@@ -47,47 +47,115 @@ export function openMarketingSection(
   if (updateHistory) target.focus({ preventScroll: true });
 }
 
-function WordRibbon() {
+function HeroCurve() {
   const [paused, setPaused] = useState(false);
-  const words = ["Source", "Compare", "Negotiate", "Review", "Decide"];
+  const [reducedMotion, setReducedMotion] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const paths = useRef<(SVGTextPathElement | null)[]>([]);
+  const offset = useRef(0);
+  const id = useId().replace(/:/g, "");
+  const words = [
+    "Sourcing",
+    "Supplier conversations",
+    "Negotiation",
+    "Review",
+    "Decisions",
+  ];
+  const curves = [
+    {
+      name: "wide",
+      viewBox: "0 0 1440 540",
+      d: "M -200 64 C 100 -22 310 0 460 102 S 690 126 842 216 S 1110 220 1250 332 S 1440 360 1630 462",
+    },
+    {
+      name: "small",
+      viewBox: "0 0 600 280",
+      d: "M -180 65 C -35 -6 65 12 140 76 S 275 66 355 120 S 485 103 565 173 S 685 180 800 244",
+    },
+  ];
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(preference.matches);
+    preference.addEventListener("change", update);
+    return () => preference.removeEventListener("change", update);
+  }, []);
+  useEffect(() => {
+    if (paused || reducedMotion) return;
+    let frame = 0;
+    let previous = 0;
+    const step = (now: number) => {
+      if (previous && document.visibilityState === "visible") {
+        offset.current =
+          (offset.current + Math.min(now - previous, 64) * 0.019) % 720;
+        paths.current.forEach((path) =>
+          path?.setAttribute("startOffset", String(-offset.current)),
+        );
+      }
+      previous = now;
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [paused, reducedMotion]);
   return (
-    <div className="overview-art">
-      <img
-        src={termsImage}
-        width="1536"
-        height="1024"
-        alt=""
-        fetchPriority="high"
-      />
-      <span className="overview-art-caption">Ideas into better terms.</span>
-      <button
-        className="ribbon-control"
-        type="button"
-        onClick={() => setPaused(!paused)}
-        aria-label={paused ? "Play ribbon animation" : "Pause ribbon animation"}
-        aria-pressed={paused}
-      >
-        {paused ? <Play size={13} /> : <Pause size={13} />}
-      </button>
-      <div className="word-ribbon" data-paused={paused}>
-        <div className="ribbon-belt">
-          {[0, 1].map((copy) => (
-            <div
-              className="ribbon-group"
-              key={copy}
-              aria-hidden={copy === 1 ? true : undefined}
-            >
-              {words.map((word) => (
-                <span key={word}>
-                  {word}
-                  <i aria-hidden="true">·</i>
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
+    <>
+      <div className="hero-curve" aria-hidden="true">
+        {curves.map((curve, index) => (
+          <svg
+            key={curve.name}
+            className={`hero-curve-${curve.name}`}
+            viewBox={curve.viewBox}
+            fill="none"
+          >
+            <defs>
+              <path id={`${id}-${curve.name}`} d={curve.d} />
+            </defs>
+            <use href={`#${id}-${curve.name}`} className="curve-edge" />
+            <use href={`#${id}-${curve.name}`} className="curve-surface" />
+            <use
+              href={`#${id}-${curve.name}`}
+              className="curve-echo"
+              transform="translate(0 30)"
+            />
+            <text className="curve-words" dy="6">
+              <textPath
+                ref={(element) => {
+                  paths.current[index] = element;
+                }}
+                href={`#${id}-${curve.name}`}
+                startOffset="0"
+                textLength="4320"
+                lengthAdjust="spacing"
+              >
+                {Array.from({ length: 6 }, (_, copy) =>
+                  words.map((word) => (
+                    <tspan key={`${copy}-${word}`}>
+                      {word}
+                      <tspan className="curve-separator">{"  ·  "}</tspan>
+                    </tspan>
+                  )),
+                )}
+              </textPath>
+            </text>
+          </svg>
+        ))}
       </div>
-    </div>
+      <span className="sr-only">
+        Sourcing, supplier conversations, negotiation, review and decisions.
+      </span>
+      {!reducedMotion && (
+        <button
+          className="curve-control"
+          type="button"
+          onClick={() => setPaused(!paused)}
+          aria-label={paused ? "Play curve animation" : "Pause curve animation"}
+          aria-pressed={paused}
+        >
+          {paused ? <Play size={13} /> : <Pause size={13} />}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -101,6 +169,7 @@ export default function MarketingPage({ onOpen }: { onOpen: () => void }) {
         tabIndex={-1}
       >
         <div className="overview-hero-grid">
+          <HeroCurve />
           <div className="overview-copy">
             <span className="entry-eyebrow">
               A COMPANION FOR THE WORK AHEAD
@@ -129,7 +198,6 @@ export default function MarketingPage({ onOpen }: { onOpen: () => void }) {
               Explore the workflow with a simulated sign-in.
             </p>
           </div>
-          <WordRibbon />
         </div>
         <div className="overview-working-card">
           <div className="working-card-heading">
@@ -143,8 +211,8 @@ export default function MarketingPage({ onOpen }: { onOpen: () => void }) {
             <div className="working-case">
               <div className="working-case-title">
                 <FileText size={18} />
-                <strong>PCB-5410</strong>
-                <span>Proposed agreement</span>
+                <strong>Commercial proposal</strong>
+                <span>Terms for review</span>
               </div>
               <p>
                 Price, delivery, freight and payment terms.
@@ -157,7 +225,7 @@ export default function MarketingPage({ onOpen }: { onOpen: () => void }) {
                   Ready for review
                 </span>
                 <button className="text-button" onClick={onOpen}>
-                  Explore this case
+                  Explore the workflow
                 </button>
               </div>
             </div>
