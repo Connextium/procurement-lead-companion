@@ -1532,7 +1532,7 @@ export default function Workplace({
         <div className="private-space-switch">
           <span className="mini-label">
             <ShieldCheck size={12} />
-            Private spaces
+            Your perspective
           </span>
           <div role="group" aria-label="Private workspace spaces">
             {workspace.spaces.map((space) => (
@@ -1546,7 +1546,7 @@ export default function Workplace({
               </button>
             ))}
           </div>
-          <small>Your conversations and drafts stay in each space.</small>
+          <small>Conversations, briefs and drafts, ready when you are.</small>
         </div>
         <button className="new-conversation" onClick={() => go("chat")}>
           <Plus size={16} />
@@ -1623,7 +1623,7 @@ export default function Workplace({
             </span>
             <span className="active-space-label">
               <ShieldCheck size={13} />
-              {member.scope === "buyer" ? "Buyer space" : "Supplier space"}
+              {member.scope === "buyer" ? "Buyer" : "Supplier"}
             </span>
             <button
               className={`advisor-toggle ${advisorOpen ? "active" : ""}`}
@@ -1641,8 +1641,8 @@ export default function Workplace({
             <div className="sample-strip">
               <span>SAMPLE</span>
               <p>
-                Demo data · Private spaces are saved in this browser. No
-                supplier contact or payments.
+                Demo data · Work is saved in this browser. No supplier contact
+                or payments.
               </p>
             </div>
           )}
@@ -2055,7 +2055,7 @@ export default function Workplace({
             <p>{session.user?.email}</p>
             <div className="notice">
               {sample
-                ? "This is a simulated session. No Google account or credentials are used. Your demo Buyer and Supplier spaces are kept separately in this browser."
+                ? "This is a simulated session. No Google account or credentials are used. Demo work is saved in this browser."
                 : "Your account opens only the workspaces and private spaces assigned to you."}
             </div>
             <button

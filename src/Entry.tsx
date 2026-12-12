@@ -39,7 +39,14 @@ import {
   type EntryRoute,
 } from "./workspaces";
 import type { Session } from "./types";
+import MarketingPage, {
+  marketingSections,
+  marketingSectionForRoute,
+  openMarketingSection,
+  type MarketingSection,
+} from "./Marketing";
 import "./entry.css";
+import "./marketing.css";
 
 const demoBuild = import.meta.env.VITE_SAMPLE_MODE === "true";
 const signedOut: Session = {
@@ -205,6 +212,13 @@ export default function Entry() {
     navigate("/login");
   }
   const openWorkplace = () => navigate(signedIn ? "/workspaces" : "/login");
+  useEffect(() => {
+    if (!["landing", "how", "plans"].includes(stage)) return;
+    const frame = requestAnimationFrame(() =>
+      openMarketingSection(marketingSectionForRoute(stage), false),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [stage]);
   if (stage === "workplace" && signedIn && member && session) {
     return (
       <Workplace
@@ -224,7 +238,7 @@ export default function Entry() {
     stage === "login"
       ? "Log in"
       : stage === "workspaces"
-        ? "Your workplaces"
+        ? "Your work"
         : stage === "how"
           ? "How it works"
           : stage === "plans"
@@ -261,12 +275,8 @@ export default function Entry() {
           onSignOut={() => void signOut().catch((e) => setError(e.message))}
           error={error}
         />
-      ) : stage === "how" ? (
-        <HowItWorks onOpen={openWorkplace} />
-      ) : stage === "plans" ? (
-        <Plans onOpen={openWorkplace} />
       ) : (
-        <Landing onOpen={openWorkplace} />
+        <MarketingPage onOpen={openWorkplace} />
       )}
     </PublicLayout>
   );
@@ -286,6 +296,39 @@ function PublicLayout({
   onOpen: () => void;
 }) {
   const [menu, setMenu] = useState(false);
+  const [activeSection, setActiveSection] = useState<MarketingSection>(() =>
+    marketingSectionForRoute(route),
+  );
+  const marketingView = ["landing", "how", "plans"].includes(route);
+  useEffect(() => {
+    if (!marketingView) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      let active: MarketingSection = "overview";
+      for (const section of marketingSections) {
+        const element = document.getElementById(section.id);
+        if (element && element.getBoundingClientRect().top <= 150)
+          active = section.id;
+      }
+      if (
+        window.scrollY > 0 &&
+        window.innerHeight + window.scrollY >=
+          document.documentElement.scrollHeight - 4
+      )
+        active = "plans";
+      setActiveSection(active);
+    };
+    const scroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", scroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", scroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [marketingView]);
   useEffect(() => setMenu(false), [route]);
   return (
     <div className={`entry-shell ${menu ? "entry-menu-open" : ""}`}>
@@ -296,42 +339,46 @@ function PublicLayout({
         <button
           className="entry-brand-button"
           aria-label="Work Companion overview"
-          onClick={() => navigate("/")}
+          onClick={() => {
+            setMenu(false);
+            openMarketingSection("overview");
+          }}
         >
           <Brand />
         </button>
         <div className="entry-sidebar-intro">
-          A little company.
+          Procurement, thoughtfully.
           <br />A clearer working day.
         </div>
         <nav aria-label="Website navigation">
-          {[
-            { id: "landing", path: "/", name: "Overview", icon: Home },
-            {
-              id: "how",
-              path: "/how-it-works",
-              name: "How it works",
-              icon: BookOpen,
-            },
-            { id: "plans", path: "/plans", name: "Plans", icon: Wallet },
-          ].map(({ id, path, name, icon: Icon }) => (
-            <button
-              key={id}
-              className={`nav-item ${route === id ? "active" : ""}`}
-              onClick={() => navigate(path)}
-            >
-              <Icon size={17} />
-              {name}
-            </button>
-          ))}
+          {marketingSections.map(({ id, label }, index) => {
+            const Icon = [Home, BookOpen, Wallet][index];
+            return (
+              <button
+                key={id}
+                className={`nav-item ${marketingView && activeSection === id ? "active" : ""}`}
+                aria-current={
+                  marketingView && activeSection === id ? "location" : undefined
+                }
+                onClick={() => {
+                  setMenu(false);
+                  setActiveSection(id);
+                  openMarketingSection(id);
+                }}
+              >
+                <Icon size={17} />
+                {label}
+              </button>
+            );
+          })}
         </nav>
         <div className="entry-sidebar-bottom">
           <div className="entry-sidebar-note">
-            <ShieldCheck size={17} />
+            <Sparkles size={17} />
             <p>
-              One account.
+              Clearer context.
               <br />
-              Your own private spaces.
+              Better decisions.
             </p>
           </div>
           <button className="primary-button entry-login" onClick={onOpen}>
@@ -359,7 +406,12 @@ function PublicLayout({
               {menu ? <X size={18} /> : <Menu size={18} />}
             </button>
             <span>
-              Work Companion <i>/</i> <b>{heading}</b>
+              Work Companion <i>/</i>{" "}
+              <b>
+                {marketingView
+                  ? marketingSections.find((s) => s.id === activeSection)?.label
+                  : heading}
+              </b>
             </span>
           </div>
           <span className="entry-preview-label">Preview edition</span>
@@ -373,163 +425,6 @@ function PublicLayout({
         </footer>
       </div>
     </div>
-  );
-}
-
-function Landing({ onOpen }: { onOpen: () => void }) {
-  return (
-    <>
-      <section className="entry-hero">
-        <div className="entry-eyebrow">A LITTLE SPACE FOR THE WORK AHEAD</div>
-        <h1>
-          Good work.
-          <br />
-          <span>A little more together.</span>
-        </h1>
-        <p>
-          Work through sourcing, supplier conversations and the decisions that
-          follow, with a companion alongside you.
-        </p>
-        <div className="entry-hero-actions">
-          <button className="primary-button" onClick={onOpen}>
-            Open your workplace
-          </button>
-          <button
-            className="soft-button"
-            onClick={() => navigate("/how-it-works")}
-          >
-            Take a closer look
-          </button>
-        </div>
-        <p className="entry-caption">
-          Explore the complete journey with a simulated sign-in.
-        </p>
-      </section>
-      <section className="landing-workspace-card">
-        <div className="landing-preview-heading">
-          <div>
-            <span className="entry-eyebrow">A GLIMPSE OF YOUR WORKPLACE</span>
-            <h2>A clearer next step.</h2>
-          </div>
-          <span className="preview-pill">Illustrative demo</span>
-        </div>
-        <div className="landing-workspace-preview">
-          <div className="landing-task">
-            <div className="task-meta">
-              <span>
-                <Layers size={15} />
-                Acme Electronics
-              </span>
-              <b>Buyer space</b>
-            </div>
-            <h3>
-              Before you agree,
-              <br />
-              <span>look a little closer.</span>
-            </h3>
-            <div className="preview-case">
-              <div>
-                <FileText size={20} />
-                <strong>PCB-5410</strong>
-                <span>Proposed agreement</span>
-              </div>
-              <p>
-                Price. Delivery. Payment terms.
-                <br />
-                The details belong in the same conversation.
-              </p>
-              <div>
-                <span className="preview-state">
-                  <CheckCircle2 size={14} />
-                  Ready for review
-                </span>
-                <button className="text-button" onClick={onOpen}>
-                  Explore this workplace
-                </button>
-              </div>
-            </div>
-          </div>
-          <div className="landing-advisor">
-            <div>
-              <Sparkles size={19} />
-              <strong>Advisor</strong>
-            </div>
-            <p>
-              A second perspective,
-              <br />
-              <span>when it matters.</span>
-            </p>
-            <blockquote>
-              What assumptions should I review before approving these terms?
-            </blockquote>
-            <div className="illustrative-answer">
-              <ShieldCheck size={16} />
-              <span>
-                Read the shared proposal alongside your private brief. Check
-                freight, lead time and the cost of holding inventory.
-              </span>
-            </div>
-            <small>Illustrative guidance. Decisions stay with you.</small>
-          </div>
-        </div>
-      </section>
-      <section className="landing-spaces">
-        <div>
-          <span className="entry-eyebrow">YOUR ORGANIZATION. YOUR SPACES.</span>
-          <h2>
-            A place for
-            <br />
-            <span>each perspective.</span>
-          </h2>
-          <p>
-            One organization can buy from one partner and supply another. Keep
-            each side’s work in its own private space.
-          </p>
-        </div>
-        <div className="landing-space-example">
-          <div>
-            <div className="org-avatar">A</div>
-            <span>
-              Acme Electronics<small>One workspace</small>
-            </span>
-          </div>
-          <div className="landing-space-pair">
-            <div>
-              <ShoppingBag size={20} />
-              <strong>Buyer space</strong>
-              <p>Demand, sourcing priorities and buying decisions.</p>
-              <small>
-                <ShieldCheck size={12} />
-                Private context
-              </small>
-            </div>
-            <div>
-              <BriefcaseBusiness size={20} />
-              <strong>Supplier space</strong>
-              <p>Quotes, commercial limits and customer conversations.</p>
-              <small>
-                <ShieldCheck size={12} />
-                Private context
-              </small>
-            </div>
-          </div>
-          <p className="space-preservation">
-            <Check size={14} />
-            Switch spaces. Pick up your own conversation.
-          </p>
-        </div>
-      </section>
-      <section className="landing-start">
-        <div>
-          <span className="entry-eyebrow">WHEN YOU’RE READY</span>
-          <h2>Bring your next question.</h2>
-          <p>A calm place to make a start.</p>
-        </div>
-        <button className="primary-button" onClick={onOpen}>
-          Start with Work Companion
-        </button>
-      </section>
-    </>
   );
 }
 
@@ -560,9 +455,9 @@ function Login({
           <span>A fresh perspective.</span>
         </h1>
         <p>
-          Sign in once. Open your workspace.
+          Pick up the work ahead.
           <br />
-          Choose the private space for the work in front of you.
+          Your briefs, conversations and decisions, together.
         </p>
         <div className="login-space-note">
           <div className="login-space-symbol">
@@ -571,8 +466,8 @@ function Login({
             <BriefcaseBusiness size={19} />
           </div>
           <p>
-            Buyer and Supplier are spaces within your workspace. Your identity
-            stays the same.
+            Work with the buying and supplying perspectives your organization
+            uses.
           </p>
         </div>
       </div>
@@ -645,11 +540,11 @@ function Login({
         <div className="login-next">
           <span>
             <Check size={14} />
-            Choose a workspace
+            Find your organization
           </span>
           <span>
             <Check size={14} />
-            Open a private space
+            Choose the work
           </span>
           <span>
             <Check size={14} />
@@ -692,9 +587,9 @@ function WorkspaceChooser({
             <span>work today?</span>
           </h1>
           <p>
-            Open a workspace, then settle into your Buyer or Supplier space.
+            Choose the work in front of you.
             <br />
-            Each space keeps its own conversations, documents and drafts.
+            Your briefs, conversations and drafts will be ready.
           </p>
         </div>
         <button className="text-button" onClick={onSignOut}>
@@ -733,7 +628,7 @@ function WorkspaceChooser({
                     <ShieldCheck size={13} />
                   </div>
                   <strong>
-                    {space.scope === "buyer" ? "Buyer space" : "Supplier space"}
+                    {space.scope === "buyer" ? "Buyer" : "Supplier"}
                   </strong>
                   <span>
                     {space.scope === "buyer"
@@ -764,169 +659,8 @@ function WorkspaceChooser({
       <div className="chooser-footnote">
         <ShieldCheck size={17} />
         <p>
-          Your access controls which spaces appear. Switching spaces preserves
-          their private work; shared records remain available to their
-          authorized parties.
-        </p>
-      </div>
-    </section>
-  );
-}
-
-function HowItWorks({ onOpen }: { onOpen: () => void }) {
-  return (
-    <section className="entry-explainer">
-      <span className="entry-eyebrow">A SIMPLE WAY INTO YOUR WORKDAY</span>
-      <h1>
-        One account.
-        <br />
-        <span>Room for every perspective.</span>
-      </h1>
-      <p className="entry-lead">
-        Your identity connects you to workspaces. The space you open sets the
-        context for your work.
-      </p>
-      <div className="entry-steps">
-        {[
-          {
-            icon: LogIn,
-            title: "Come as yourself.",
-            text: "Sign in once, then see the workspaces assigned to your account. The preview uses a clearly labeled demo session.",
-          },
-          {
-            icon: Layers,
-            title: "Choose your workspace.",
-            text: "Open the organization workspace you want to work in. Access comes from your membership.",
-          },
-          {
-            icon: ShieldCheck,
-            title: "Open your private space.",
-            text: "Buyer and Supplier spaces have separate conversations, documents and drafts. Switch and return without losing the work you left there.",
-          },
-        ].map(({ icon: Icon, title, text }) => (
-          <article key={title}>
-            <div>
-              <Icon size={23} />
-            </div>
-            <h2>{title}</h2>
-            <p>{text}</p>
-          </article>
-        ))}
-      </div>
-      <section className="entry-shared-records">
-        <div>
-          <Users size={25} />
-          <h2>
-            The conversation you share.
-            <br />
-            <span>The priorities you keep.</span>
-          </h2>
-        </div>
-        <p>
-          Opening asks, quotes and draft agreements can be shared with the
-          parties involved. Private mandates and briefs stay with the relevant
-          party. Advisor helps you interpret the information available in your
-          active space.
-        </p>
-      </section>
-      <button className="primary-button" onClick={onOpen}>
-        Find your workplace
-      </button>
-    </section>
-  );
-}
-
-function Plans({ onOpen }: { onOpen: () => void }) {
-  const [yearly, setYearly] = useState(false);
-  return (
-    <section className="entry-plans">
-      <span className="entry-eyebrow">ROOM FOR THE WORK AHEAD</span>
-      <div className="chooser-heading">
-        <div>
-          <h1>
-            A little room.
-            <br />
-            <span>At your own pace.</span>
-          </h1>
-          <p>
-            A preview of how subscription allowances and credits could work.
-          </p>
-        </div>
-        <div className="billing-toggle">
-          <button
-            className={!yearly ? "active" : ""}
-            onClick={() => setYearly(false)}
-          >
-            Monthly
-          </button>
-          <button
-            className={yearly ? "active" : ""}
-            onClick={() => setYearly(true)}
-          >
-            Yearly
-          </button>
-        </div>
-      </div>
-      <div className="entry-plan-grid">
-        {[
-          {
-            name: "Explore",
-            credits: "100",
-            text: "For your first sourcing conversations.",
-          },
-          {
-            name: "Studio",
-            credits: "750",
-            text: "A regular place for considered decisions.",
-          },
-          {
-            name: "Team",
-            credits: "2,500",
-            text: "For shared work across your organization.",
-          },
-        ].map((plan, index) => (
-          <article
-            key={plan.name}
-            className={index === 1 ? "suggested-plan" : ""}
-          >
-            <span className="entry-eyebrow">PROPOSED PLAN</span>
-            <h2>{plan.name}</h2>
-            <p>{plan.text}</p>
-            <strong>
-              {plan.credits}
-              <small>
-                credits / {yearly ? "month, billed yearly" : "month"}
-              </small>
-            </strong>
-            <ul>
-              <li>
-                <Check size={15} />
-                Your authorized workspaces
-              </li>
-              <li>
-                <Check size={15} />
-                Private Buyer and Supplier spaces
-              </li>
-              <li>
-                <Check size={15} />
-                Advisor and document review
-              </li>
-            </ul>
-            <button
-              className={index === 1 ? "primary-button" : "soft-button"}
-              onClick={onOpen}
-            >
-              Explore the workplace
-            </button>
-          </article>
-        ))}
-      </div>
-      <div className="entry-plan-note">
-        <Wallet size={22} />
-        <p>
-          <strong>Prices and payments come later.</strong>These allowances are
-          proposals. Renewal, credit expiry, top-ups and payment processing are
-          awaiting setup. The preview does not collect payments.
+          Your organization’s permissions control access to briefs and shared
+          agreements.
         </p>
       </div>
     </section>

@@ -6,7 +6,7 @@ This repository owns the React interface, Google sign-in gateway and configurabl
 
 ## Review the complete entry journey
 
-The demo starts at a public landing page inspired by the requested minimalist CleanOS reference. Follow **Log in → Continue with Google (Demo) → choose a workspace → open Buyer space or Supplier space**. The sign-in is clearly simulated and uses the fictional Avery Chen profile, without requesting Google credentials.
+The demo starts at a compact evergreen-and-sage landing page. Overview, How it works and Plans form one continuous page, with section navigation in the left pane. A pausable procurement-word ribbon and abstract illustrations support the overview and workflow blocks. Follow **Log in → Continue with Google (Demo) → choose a workspace → open Buyer space or Supplier space**. The sign-in is clearly simulated and uses the fictional Avery Chen profile, without requesting Google credentials.
 
 Acme Electronics and Pacific Components each have Buyer and Supplier spaces. Conversations, case-specific Advisor threads, draft requisitions, quote drafts and review inputs are kept separately. Switching spaces preserves the previous space's work. Sign out through **Your account**; the private workplace routes return to the login flow.
 
