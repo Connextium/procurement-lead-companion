@@ -6,20 +6,22 @@ The public page uses a compact layout with Overview, How it works and Plans as c
 
 The parent site, https://procurement-lead.ca/, was inspected on 2026-12-12. Its CSS includes muted green `#577468`, burnt orange `#BD482E`, paper `#F4F2EB` and ink `#242B22`. Work Companion takes the green and ink as family references and uses lighter, cooler app surfaces.
 
-| Token          | Value     | Use                                             |
-| -------------- | --------- | ----------------------------------------------- |
-| Accent         | `#365B4B` | Primary actions and active navigation           |
-| Brand green    | `#577468` | Secondary headings and graphic details          |
-| Highlight      | `#BD482E` | Small labels, curve separators and select icons |
-| Highlight tint | `#F9EEE9` | Quiet warm hover emphasis                       |
-| Sage           | `#E8EEE9` | Quiet emphasis and selected states              |
-| Background     | `#F6F7F4` | Page canvas                                     |
-| Panel          | `#FFFFFF` | Cards and working surfaces                      |
-| Ink            | `#242B22` | Primary text                                    |
-| Muted          | `#657168` | Secondary text                                  |
-| Border         | `#DCE3DC` | Subtle separation                               |
+| Token          | Value     | Use                                                                |
+| -------------- | --------- | ------------------------------------------------------------------ |
+| Accent         | `#365B4B` | Primary actions and active navigation                              |
+| Brand green    | `#577468` | Secondary headings and graphic details                             |
+| Highlight      | `#BD482E` | Small labels, curve separators and select icons throughout the app |
+| Highlight tint | `#F9EEE9` | Quiet warm hover emphasis                                          |
+| Sage           | `#E8EEE9` | Quiet emphasis and selected states                                 |
+| Background     | `#F6F7F4` | Page canvas                                                        |
+| Panel          | `#FFFFFF` | Cards and working surfaces                                         |
+| Ink            | `#242B22` | Primary text                                                       |
+| Muted          | `#657168` | Secondary text                                                     |
+| Border         | `#DCE3DC` | Subtle separation                                                  |
 
 Body text is generally 14px, with smaller metadata and tighter spacing as requested. Interactive controls retain usable hit areas. Colour tokens live in src/marketing.css.
+
+Burnt-orange details continue through sign-in, workplace selection and signed-in Buyer and Supplier views. They appear in page eyebrow labels, active navigation icons, suggestion icons, organization initials, Advisor, agent and document symbols. Small icon surfaces use the warm highlight tint. Evergreen remains the action colour; status badges retain their existing semantic colours.
 
 ## Abstract artwork
 
