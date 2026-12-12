@@ -2,6 +2,8 @@
 
 The public page uses a compact layout with Overview, How it works and Plans as continuous sections. The left pane stays available as scroll-aware section navigation; the existing public hash links still open the corresponding section. The hero uses an open SVG curve across the full content width, inspired by the white curved text treatment at https://luxurious-quail-621408.framer.app/#hero. The curve enters from the right-middle of the hero, sweeps upward and left, and exits near the Work Companion / Overview breadcrumb, with clearance around the heading. Procurement wording follows that rising path; its pause control preserves the current position, and the animation stops under the visitor's reduced-motion preference. The hero contains no raster illustration or artwork card. The landing demo refers to a general commercial proposal.
 
+The boundaries between Overview, How it works and Plans use 72px of padding on each side on desktop and 48–52px on mobile. The larger gaps separate the three sections while retaining compact typography and workflow cards.
+
 ## Palette
 
 The parent site, https://procurement-lead.ca/, was inspected on 2026-12-12. Its CSS includes muted green `#577468`, burnt orange `#BD482E`, paper `#F4F2EB` and ink `#242B22`. Work Companion takes the green and ink as family references and uses lighter, cooler app surfaces.
