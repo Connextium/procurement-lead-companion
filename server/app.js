@@ -20,6 +20,12 @@ import {
 import { createNegotiator } from "./negotiator.js";
 import { answerAdvisor } from "./advisor.js";
 import { createAgentGateway, loadConfiguredAgents } from "./agents.js";
+import {
+  readWorktimeDirectory,
+  readWorktimeMember,
+  registerWorkspaceRoutes,
+  worktimeMember,
+} from "./workspaces.js";
 
 export function createWorkspaceApp({
   env = process.env,
@@ -39,6 +45,7 @@ export function createWorkspaceApp({
   const integrations = integrationsSchema.parse(
     JSON.parse(env.WORKSPACE_INTEGRATIONS_JSON ?? "{}"),
   );
+  const integrationConfigured = (key) => Object.hasOwn(integrations, key);
   const negotiator =
     injectedNegotiator ??
     createNegotiator({ origin: apiOrigin, integrations, fetcher });
@@ -167,7 +174,8 @@ export function createWorkspaceApp({
         advisor_enabled: advisorConfigured,
         billing_enabled: false,
       });
-    const { data, error } = await auth(req, res).auth.getUser();
+    const client = auth(req, res);
+    const { data, error } = await client.auth.getUser();
     if (error || !data.user)
       return res.json({
         user: null,
@@ -176,13 +184,30 @@ export function createWorkspaceApp({
         advisor_enabled: advisorConfigured,
         billing_enabled: false,
       });
+    const managed = await readWorktimeDirectory(client);
+    const legacy = members[data.user.id] ?? [];
+    const managedMemberships =
+      managed?.workspaces.map((space) =>
+        worktimeMember(space, integrationConfigured),
+      ) ?? [];
     res.json({
       user: {
         id: data.user.id,
         email: data.user.email,
         name: data.user.user_metadata?.full_name ?? "Your workspace",
       },
-      memberships: members[data.user.id] ?? [],
+      memberships: [...legacy, ...managedMemberships],
+      ...(managed && {
+        workspace_directory: {
+          organizations: managed.organizations,
+          incoming_requests: managed.incoming_requests,
+          outgoing_requests: managed.outgoing_requests,
+          incoming_organization_requests:
+            managed.incoming_organization_requests,
+          outgoing_organization_requests:
+            managed.outgoing_organization_requests,
+        },
+      }),
       google_enabled: true,
       advisor_enabled: advisorConfigured,
       billing_enabled: false,
@@ -195,6 +220,7 @@ export function createWorkspaceApp({
         redirectTo: `${origin}/api/auth/callback`,
         skipBrowserRedirect: true,
         scopes: "openid email profile",
+        queryParams: { prompt: "select_account" },
       },
     });
     if (error || !data.url)
@@ -224,18 +250,32 @@ export function createWorkspaceApp({
     res.sendStatus(204);
   });
   app.use("/api", async (req, res, next) => {
-    const { data, error } = await auth(req, res).auth.getUser();
+    const client = auth(req, res);
+    const { data, error } = await client.auth.getUser();
     if (error || !data.user)
       throw new AppError(
         401,
         "sign_in_required",
         "Sign in to use your organization’s workspace.",
       );
-    req.workspaceMember = authorizeMember(
-      members,
-      data.user.id,
-      req.get("X-Workspace"),
-    );
+    req.authClient = client;
+    req.userId = data.user.id;
+    next();
+  });
+  registerWorkspaceRoutes(app);
+  app.use("/api", async (req, res, next) => {
+    const key = req.get("X-Workspace");
+    const legacy = members[req.userId] ?? [];
+    const member =
+      legacy.find((space) => space.key === key) ??
+      (await readWorktimeMember(req.authClient, key, integrationConfigured));
+    req.workspaceMember = member ?? authorizeMember(members, req.userId, key);
+    if (member?.negotiation_connected === false)
+      throw new AppError(
+        409,
+        "integration_pending",
+        "Connect an organization negotiation integration to use this action.",
+      );
     next();
   });
   app.get("/api/requisitions", async (req, res) =>

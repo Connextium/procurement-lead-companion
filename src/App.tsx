@@ -171,6 +171,7 @@ export default function Workplace({
   onSaveState,
 }: WorkplaceProps) {
   const sample = adapter.sample;
+  const connected = member.negotiation_connected !== false;
   const workspaces = ownedWorkspaces(session.memberships);
   const workspace = workspaces.find((w) => w.id === workspaceId(member))!;
   const [cases, setCases] = useState<Requisition[]>([]),
@@ -184,7 +185,9 @@ export default function Workplace({
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [advisorOpen, setAdvisorOpen] = useState(() => window.innerWidth >= 1281),
+    [advisorOpen, setAdvisorOpen] = useState(
+      () => connected && window.innerWidth >= 1281,
+    ),
     [mobileNav, setMobileNav] = useState(false),
     [modal, setModal] = useState<
       | "create"
@@ -209,13 +212,14 @@ export default function Workplace({
     [mandate, setMandate] = useState(initialState.mandate),
     [reviewCaseId, setReviewCaseId] = useState(initialState.reviewCaseId),
     [reviewMode, setReviewMode] = useState(initialState.reviewMode);
-  const quote = quoteDrafts[selected?.requisition_id ?? ""] ?? {
-    supplier_mandate: "",
-    supplier_opening_quote: "",
-  };
+  const quoteKey = selected?.requisition_id ?? "workspace";
+  const quote = quoteDrafts[quoteKey] ??
+    quoteDrafts.workspace ?? {
+      supplier_mandate: "",
+      supplier_opening_quote: "",
+    };
   const setQuote = (value: QuoteInput) => {
-    if (selected)
-      setQuoteDrafts((old) => ({ ...old, [selected.requisition_id]: value }));
+    setQuoteDrafts((old) => ({ ...old, [quoteKey]: value }));
   };
   const adviceKey = selected?.requisition_id ?? "workspace";
   const advice = advisorThreads[adviceKey] ?? [];
@@ -246,6 +250,10 @@ export default function Workplace({
     setError("");
   }
   useEffect(() => {
+    if (!connected) {
+      setLoading(false);
+      return;
+    }
     const current = ++epoch.current;
     setLoading(true);
     setError("");
@@ -281,7 +289,7 @@ export default function Workplace({
     return () => {
       if (epoch.current === current) epoch.current++;
     };
-  }, [adapter, member]);
+  }, [adapter, member, connected]);
   useEffect(() => {
     if (loading) return;
     onSaveState({
@@ -504,7 +512,7 @@ export default function Workplace({
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!member || busy) return;
+    if (!connected || busy) return;
     setBusy(true);
     setError("");
     const current = epoch.current;
@@ -781,6 +789,30 @@ export default function Workplace({
     );
   }
   function content() {
+    if (!connected)
+      return (
+        <section className="welcome">
+          <h1>{workspace.name}</h1>
+          <p>
+            {member.org_id === null
+              ? "Prepare a private draft in this personal workspace. Attach it to an organization to share access."
+              : "Prepare a private draft while your organization’s negotiation integration is being configured."}
+          </p>
+          <div className="suggestions">
+            <button
+              onClick={() =>
+                member.scope === "buyer" ? newRequisition() : setModal("quote")
+              }
+            >
+              <Plus size={16} />
+              {member.scope === "buyer"
+                ? "Draft a requisition"
+                : "Draft a quote"}
+            </button>
+            <button onClick={onChooseWorkspace}>Manage workspaces</button>
+          </div>
+        </section>
+      );
     if (page === "home")
       return (
         <>
@@ -1548,37 +1580,43 @@ export default function Workplace({
           </div>
           <small>Conversations, briefs and drafts, ready when you are.</small>
         </div>
-        <button className="new-conversation" onClick={() => go("chat")}>
-          <Plus size={16} />
-          Open conversation
-        </button>
+        {connected && (
+          <button className="new-conversation" onClick={() => go("chat")}>
+            <Plus size={16} />
+            Open conversation
+          </button>
+        )}
         <nav aria-label="Main navigation">
-          {navItems.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              className={`nav-item ${page === id ? "active" : ""}`}
-              onClick={() => {
-                if (id === "requisitions") setSelected(null);
-                go(id);
-              }}
-            >
-              <Icon size={17} />
-              <span>{label}</span>
-              {id === "requisitions" && ready.length > 0 && (
-                <small>{ready.length}</small>
-              )}
-            </button>
-          ))}
+          {navItems
+            .filter((item) => connected || item.id === "home")
+            .map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                className={`nav-item ${page === id ? "active" : ""}`}
+                onClick={() => {
+                  if (id === "requisitions") setSelected(null);
+                  go(id);
+                }}
+              >
+                <Icon size={17} />
+                <span>{label}</span>
+                {id === "requisitions" && ready.length > 0 && (
+                  <small>{ready.length}</small>
+                )}
+              </button>
+            ))}
         </nav>
         <div className="sidebar-bottom">
-          <button
-            className={`nav-item ${page === "credits" ? "active" : ""}`}
-            onClick={() => go("credits")}
-          >
-            <Wallet size={17} />
-            Credits & plan
-            <span className="credit-chip">{adapter.credits() ?? "—"}</span>
-          </button>
+          {connected && (
+            <button
+              className={`nav-item ${page === "credits" ? "active" : ""}`}
+              onClick={() => go("credits")}
+            >
+              <Wallet size={17} />
+              Credits & plan
+              <span className="credit-chip">{adapter.credits() ?? "—"}</span>
+            </button>
+          )}
           <div className="sidebar-rule" />
           <button
             className="profile"
@@ -1625,15 +1663,17 @@ export default function Workplace({
               <ShieldCheck size={13} />
               {member.scope === "buyer" ? "Buyer" : "Supplier"}
             </span>
-            <button
-              className={`advisor-toggle ${advisorOpen ? "active" : ""}`}
-              aria-label="Toggle Advisor"
-              aria-expanded={advisorOpen}
-              onClick={() => setAdvisorOpen(!advisorOpen)}
-            >
-              <PanelRight size={16} />
-              <span>Advisor</span>
-            </button>
+            {connected && (
+              <button
+                className={`advisor-toggle ${advisorOpen ? "active" : ""}`}
+                aria-label="Toggle Advisor"
+                aria-expanded={advisorOpen}
+                onClick={() => setAdvisorOpen(!advisorOpen)}
+              >
+                <PanelRight size={16} />
+                <span>Advisor</span>
+              </button>
+            )}
           </div>
         </header>
         <main id="workspace-main" className={`main main-${page}`} tabIndex={-1}>
@@ -1670,7 +1710,7 @@ export default function Workplace({
           <span>Good work starts with a little clarity.</span>
         </footer>
       </div>
-      {advisorOpen && (
+      {connected && advisorOpen && (
         <aside className="advisor">
           <div className="advisor-heading">
             <div className="advisor-icon">
@@ -1849,9 +1889,12 @@ export default function Workplace({
                 maxLength={30000}
                 required
               />
-              <small>
-                Sent to the negotiation service. Not shared as the opening ask.
-              </small>
+              {connected && (
+                <small>
+                  Sent to the negotiation service. Not shared as the opening
+                  ask.
+                </small>
+              )}
             </label>
             <label>
               Shared opening ask
@@ -1865,11 +1908,13 @@ export default function Workplace({
                 maxLength={30000}
               />
             </label>
-            <div className="form-notice">
-              {sample
-                ? "Sample creation stays in this browser. Negotiation credit costs are illustrative."
-                : "Submitting opens a real requisition for the named supplier organization."}
-            </div>
+            {connected && (
+              <div className="form-notice">
+                {sample
+                  ? "Sample creation stays in this browser. Negotiation credit costs are illustrative."
+                  : "Submitting opens a real requisition for the named supplier organization."}
+              </div>
+            )}
             {error && (
               <div className="error-banner" role="alert">
                 {error}
@@ -1884,14 +1929,20 @@ export default function Workplace({
               >
                 Save draft
               </button>
-              <button className="primary-button" type="submit" disabled={busy}>
-                {busy ? (
-                  <LoaderCircle size={16} className="spin" />
-                ) : (
-                  <Plus size={16} />
-                )}
-                Submit requisition
-              </button>
+              {connected && (
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={busy}
+                >
+                  {busy ? (
+                    <LoaderCircle size={16} className="spin" />
+                  ) : (
+                    <Plus size={16} />
+                  )}
+                  Submit requisition
+                </button>
+              )}
             </div>
           </form>
         </Modal>
@@ -1917,10 +1968,12 @@ export default function Workplace({
                 placeholder="Your margin floor, capacity and non-negotiable terms"
                 required
               />
-              <small>
-                For the negotiation service. Keep sensitive limits out of the
-                shared quote.
-              </small>
+              {connected && (
+                <small>
+                  For the negotiation service. Keep sensitive limits out of the
+                  shared quote.
+                </small>
+              )}
             </label>
             <label>
               Shared opening quote
@@ -1935,11 +1988,13 @@ export default function Workplace({
                 required
               />
             </label>
-            <div className="form-notice">
-              {sample
-                ? "Submitting queues a sample attempt and uses 10 illustrative credits."
-                : "Submitting the quote queues a real negotiation attempt."}
-            </div>
+            {connected && (
+              <div className="form-notice">
+                {sample
+                  ? "Submitting queues a sample attempt and uses 10 illustrative credits."
+                  : "Submitting the quote queues a real negotiation attempt."}
+              </div>
+            )}
             {error && (
               <div className="error-banner" role="alert">
                 {error}
@@ -1954,9 +2009,15 @@ export default function Workplace({
               >
                 Save draft
               </button>
-              <button className="primary-button" type="submit" disabled={busy}>
-                Submit quote
-              </button>
+              {connected && (
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={busy}
+                >
+                  Submit quote
+                </button>
+              )}
             </div>
           </form>
         </Modal>

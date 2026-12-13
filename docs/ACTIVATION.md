@@ -10,6 +10,16 @@ The [local Supabase configuration](../supabase/config.toml) lives in the Compani
 supabase link --project-ref ebnhmsolbkazixvxggtm
 ```
 
+Apply the workspace migration to that Auth project before deploying the gateway release.
+
+```sh
+supabase db push
+```
+
+The migration creates the private workspace schema and the authenticated functions used by the Companion. It is tracked under `supabase/migrations` in this checkout.
+
+Run `supabase/tests/workspaces.sql` with `psql` against a migrated local test database to check ownership, grants, and workspace conversion. The script rolls back its fixtures.
+
 ## Google email sign-in
 
 The gateway implements Supabase Auth with Google OAuth and a PKCE callback. Create a Web application OAuth client in Google Auth Platform. Add `https://worktime.procurement-lead.ca` as an authorized JavaScript origin and the callback shown in the Supabase Google provider settings as an authorized redirect URI. Save the Google client ID and secret in those provider settings. Add `https://worktime.procurement-lead.ca/api/auth/callback` to the Supabase redirect allowlist.
@@ -23,9 +33,9 @@ Set:
 | `SUPABASE_PUBLISHABLE_KEY` | The Auth project's publishable key         |
 | `VITE_SAMPLE_MODE`         | `false`                                    |
 
-The Google client secret belongs in Supabase provider settings. A successful Google login establishes identity only; it does not grant organization access. Register the verified Supabase user UUID in the explicit membership map. Do not grant roles by an unverified email suffix or a user-editable organization claim.
+Store the Google client secret in the Supabase provider settings. After signing in, users can create personal workspaces and organizations. Users request organization access by ID. Owners approve membership and may grant selected workspaces in the same action. The authorization rules and user flows are in [Organizations and workspaces](ROLE_SPACES.md).
 
-Example non-secret policy:
+For existing server-managed assignments, the `WORKSPACE_MEMBERSHIPS_JSON` compatibility setting accepts a map keyed by verified Supabase user UUID.
 
 ```json
 {
@@ -40,15 +50,13 @@ Example non-secret policy:
 }
 ```
 
-Store this as `WORKSPACE_MEMBERSHIPS_JSON`. For team administration, replace the environment allowlist with a durable membership repository and retain the same authorization boundary.
-
 ## Organization integration
 
-Set `NEGOTIATOR_API_ORIGIN` to the deployed Negotiation API origin. Provision one OAuth integration credential per organization and role using the existing backend's provisioning process. Save credentials under the same membership key in `WORKSPACE_INTEGRATIONS_JSON`:
+Set `NEGOTIATOR_API_ORIGIN` to the deployed Negotiation API origin. Provision an OAuth client for the organization's ID and the workspace's role using the existing backend provisioning process. Store its credentials in `WORKSPACE_INTEGRATIONS_JSON`, keyed by the Workspace ID shown in the Companion. Existing server-managed assignments continue to use their membership key.
 
 ```json
 {
-  "acme-buyer": { "client_id": "SERVER-ONLY", "client_secret": "SERVER-ONLY" }
+  "WORKSPACE-ID": { "client_id": "SERVER-ONLY", "client_secret": "SERVER-ONLY" }
 }
 ```
 
@@ -74,4 +82,4 @@ Primary implementation references:
 
 ## Workspace and private-space access
 
-One verified identity can have both Buyer and Supplier membership contexts for the same organization. Use a stable `workspace_id` on those contexts and separate credential keys for each OAuth scope. The UI restores each private space independently. The full model and configuration example are in [ROLE_SPACES.md](ROLE_SPACES.md). Durable live context storage remains a production requirement.
+One verified identity can have both Buyer and Supplier workspaces for the same organization. Each role uses its own credential scope. The UI restores each private space independently during the browser session. See [Organizations and workspaces](ROLE_SPACES.md).

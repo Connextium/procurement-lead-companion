@@ -151,7 +151,7 @@ export function createSampleAdapter(): Adapter {
       state.cases.filter((r) => owns(m, r)).map((r) => ({ ...r })),
     get: async (m, id) => ({ ...find(m, id) }),
     create: async (m, data) => {
-      if (m.scope !== "buyer")
+      if (m.scope !== "buyer" || !m.org_id)
         throw Error("Open your Buyer space to create a requisition.");
       const r: Requisition = {
         requisition_id: `sample-${crypto.randomUUID().slice(0, 8)}`,

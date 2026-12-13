@@ -18,7 +18,7 @@ flowchart TD
 
 The public landing page leads to login, then an authorized workspace/private-space chooser. Demo login creates a clearly labeled synthetic session and never supplies credentials to the live gateway. See [role spaces](ROLE_SPACES.md).
 
-The browser sends same-origin requests and an authorized workspace key. The gateway verifies the Supabase user, resolves membership, and applies role and organization policies before using server-only integration credentials. User authentication and organization integration authentication are separate.
+The browser sends same-origin requests and a workspace key. The gateway verifies the user through Supabase and resolves the workspace against database grants or existing server-managed assignments. The Companion's private Supabase schema stores organizations, workspaces, grants, and access requests. Live procurement uses server-only Negotiator credentials scoped to organization and market role. Personal workspaces support drafting and can be attached to an organization owned by the creator.
 
 The Advisor receives the question and the active workspace/case context. It can call only the selected profile's approved read tools. It does not receive raw private mandates through the result API. Reading a generated brief requires a role-authorized document request. Model calls have a maximum of three iterations and six tool requests per question. Conversation and draft context is partitioned by user, workspace and Buyer/Supplier space. Demo contexts persist separately in browser storage; the connected edition keeps them in memory until the durable private-space service is implemented.
 

@@ -10,10 +10,72 @@ export type Status =
   | "RENEGOTIATING";
 export type Member = {
   key: string;
-  org_id: string;
+  org_id: string | null;
   scope: Scope;
   name: string;
   workspace_id?: string;
+  organization_name?: string | null;
+  can_manage?: boolean;
+  negotiation_connected?: boolean;
+};
+export type AccessDecision = "approved" | "declined";
+type AccessRequestStatus = "pending" | AccessDecision;
+export type WorkspaceDirectory = {
+  organizations: {
+    id: string;
+    name: string;
+    can_manage: boolean;
+    workspaces: {
+      id: string;
+      name: string;
+      scope: Scope;
+      can_open: boolean;
+      request_status: AccessRequestStatus | null;
+    }[];
+  }[];
+  incoming_requests: {
+    workspace_id: string;
+    workspace_name: string;
+    requester_id: string;
+    email: string | null;
+  }[];
+  outgoing_requests: {
+    workspace_id: string;
+    status: AccessRequestStatus;
+  }[];
+  incoming_organization_requests: {
+    organization_id: string;
+    organization_name: string;
+    requester_id: string;
+    email: string | null;
+  }[];
+  outgoing_organization_requests: {
+    organization_id: string;
+    status: AccessRequestStatus;
+  }[];
+};
+export type WorkspaceActions = {
+  createOrganization: (name: string) => Promise<void>;
+  requestOrganizationAccess: (id: string) => Promise<void>;
+  decideOrganizationAccess: (
+    id: string,
+    requester: string,
+    decision: AccessDecision,
+    workspaceIds: string[],
+  ) => Promise<void>;
+  createWorkspace: (input: {
+    name: string;
+    scope: Scope;
+    organization_id?: string;
+  }) => Promise<void>;
+  anchorWorkspace: (id: string, organizationId: string) => Promise<void>;
+  requestAccess: (id: string) => Promise<void>;
+  grantAccess: (id: string, email: string) => Promise<void>;
+  decideAccess: (
+    id: string,
+    requester: string,
+    decision: AccessDecision,
+  ) => Promise<void>;
 };
 export type Session = {
   user: { id: string; email?: string; name: string } | null;
@@ -21,6 +83,7 @@ export type Session = {
   google_enabled: boolean;
   advisor_enabled: boolean;
   billing_enabled: boolean;
+  workspace_directory?: WorkspaceDirectory;
 };
 export type Requisition = {
   requisition_id: string;

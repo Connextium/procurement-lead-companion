@@ -1,62 +1,34 @@
-# One identity, private spaces by market role
+# Organizations and workspaces
 
-Work Companion follows option 2: authenticate the person once, then choose an authorized workspace and private Buyer or Supplier space. Buyer and Supplier describe an organization's part in a commercial relationship. They are not permanent login identities.
+Every Google-verified user can create a personal workspace or an organization from **Your work**. Each new workspace has one market role, Buyer or Supplier. Ownership controls who can administer the workspace. The market role controls the procurement actions available in it.
 
-## Model
+## Personal workspaces
 
-| Concept            | Responsibility                                          | Example                                                            |
-| ------------------ | ------------------------------------------------------- | ------------------------------------------------------------------ |
-| User identity      | Verified account                                        | Avery Chen                                                         |
-| Organization       | Commercial entity that can buy and supply               | Acme Electronics                                                   |
-| Workspace          | Owned working environment with explicit membership      | Acme workplace                                                     |
-| Private role space | Buyer or Supplier context, available only when assigned | Acme / Buyer; Acme / Supplier                                      |
-| Access permission  | What the person may do                                  | Requester, approver, administrator; finer controls reserved        |
-| Requisition party  | Organization and market role on one case                | Acme buys from Pacific on one case and supplies Pacific on another |
+Choose **Create workspace**, enter a name, select Buyer or Supplier, and leave the type set to **Personal workspace**. The person who creates it owns it. The owner can prepare a requisition or quote draft in the workspace.
 
-The interface keeps the active workspace and private role space visible. Users can switch spaces without signing out. An unavailable role space is hidden; changing labels cannot grant access. The gateway still resolves the submitted workspace credential key from the verified user's explicit membership map.
+To convert it, create or select an organization you own and choose **Attach to organization** on the workspace card. The workspace keeps its ID, name, and role. Drafts in the current browser session follow the same workspace ID. After attachment, the owner can share the workspace and accept access requests.
 
-## Preserve work while changing views
+## Organization workspaces
 
-Each private space keeps its conversation, case-specific Advisor threads, unsent message, requisition/quote draft, review notes, last case and navigation position. Switching unmounts the previous view and restores the selected space's state. It does not erase either space's work. Pending UI operations are guarded against stale context, and the visible space controls are disabled while a request is running.
+Choose **Create organization** and enter its name. The creator owns the organization and manages its workspaces. Choose **Create workspace**, select that organization, and select Buyer or Supplier. You can create multiple workspaces in an organization and grant access to each individually.
 
-State is keyed by user ID, workspace ID and market role. The example assigns Acme Electronics both Buyer and Supplier spaces. Pacific Components is a second owned demo workspace with both spaces, letting the same sample user review both principals. These are synthetic memberships, not a claim that a real buyer automatically has access to its supplier's account.
+1. The owner shares the **Organization ID** shown under **Your organizations**.
+2. A signed-in user selects **Join organization** and enters that ID. While the request is pending, the organization’s workspace catalogue is private.
+3. Under **Organization requests to review**, the owner can select Buyer or Supplier workspaces to grant and choose **Approve organization access**. Organization membership and all selected workspace grants take effect in one transaction. An approval with zero selected workspaces grants catalogue access.
+4. Approved members see the organization’s workspace catalogue and can request access to additional workspaces from the list or by Workspace ID.
 
-The active role also governs requisition selection, agent availability, integration credentials and document permissions. Buyer briefs stay within the buyer principal; supplier briefs stay within the supplier principal. The shared opening ask and draft agreement are available to the authorized parties on the case. Switching role cannot rewrite which organization was buyer or supplier on an existing requisition.
+The owner reviews individual workspace requests under **Access requests to review**. The owner can also choose **Grant access** on a workspace card and enter an approved organization member’s verified sign-in email. The grant applies to that workspace’s market role. Requesters can use **Refresh** to check the result.
 
-## Persistence in this milestone
+## Authorization and storage
 
-| Data                              | Demo review                                            | Connected application foundation                                   |
-| --------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
-| Identity                          | Labeled simulated session in tab session storage       | Supabase-verified user and server cookies after provider setup     |
-| Private conversation and drafts   | Separate browser-local records per user/workspace/role | Separate memory records during the current page session            |
-| Requisition results and documents | Synthetic fixtures and local case changes              | Authoritative Negotiation API with organization/role authorization |
-| Durable shared role-space context | Not a multi-user service                               | Reserved datastore and access-policy milestone                     |
+The Companion database records organizations, organization memberships, workspaces, grants, and access requests. Its tables are in a private schema. Authenticated database functions derive the actor from the Supabase session. Organization approval gates catalogue visibility, and a workspace grant gives access to the workspace itself. Owners can manage every workspace in their own organization.
 
-Demo storage is a presentation mechanism. It is never accepted as authentication by the Node gateway. Do not use the demo for confidential procurement records. The connected UI deliberately avoids silently putting live private mandates and conversations into persistent browser storage.
+Personal workspaces and organizations awaiting an integration support drafting. A connected organization workspace sends live procurement requests using a server-side Negotiator credential for its organization and market role. The Negotiator API scopes records by organization and role. Two connected workspaces with the same organization and role can access the same negotiation records. Each party’s private brief is role-scoped, and the draft agreement is shared with the authorized parties on a case.
 
-Before production, implement the durable private-space service with authenticated user/workspace/role keys, membership checks on every read/write, optimistic versioning, retention/deletion policy and an audit trail. Decide which context is private to one user and which may be shared with the authorized role-space team. The existing API authorizes negotiation records by organization and party role; `workspace_id` is a UI/context identifier, not an additional backend tenant-isolation boundary. Additional workspaces within one organization need explicit server-side record scope before records can be isolated between them.
+Private drafts and Advisor context in live workspaces are keyed by user, workspace, and role in the current browser session. The demo stores synthetic context in browser storage. The [private workspace persistence milestone](RESERVED_TASKS.md) covers durable draft and conversation storage.
 
-## Membership example
+## Existing assignments and live procurement
 
-```json
-{
-  "VERIFIED-SUPABASE-USER-ID": [
-    {
-      "key": "acme-buyer",
-      "workspace_id": "acme-workplace",
-      "org_id": "acme-electronics",
-      "scope": "buyer",
-      "name": "Acme Electronics"
-    },
-    {
-      "key": "acme-supplier",
-      "workspace_id": "acme-workplace",
-      "org_id": "acme-electronics",
-      "scope": "supplier",
-      "name": "Acme Electronics"
-    }
-  ]
-}
-```
+Existing assignments in `WORKSPACE_MEMBERSHIPS_JSON` continue to appear alongside database-backed workspaces. They retain their existing IDs, roles, and integration keys. Create and share new workspaces through the application.
 
-Each key resolves to its own server integration credential with the corresponding organization and OAuth scope. Profiles in the MCP agent registry are filtered by the active role space. An agent cannot change that space, choose another organization's credential, or read the other principal's private brief.
+For a database-backed organization workspace, provision a Negotiator OAuth client with the organization’s displayed ID and the workspace’s Buyer or Supplier scope. Use the workspace’s displayed ID as the credential key in `WORKSPACE_INTEGRATIONS_JSON`. See [activation](ACTIVATION.md) for the gateway settings and migration.

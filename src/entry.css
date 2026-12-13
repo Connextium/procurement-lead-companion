@@ -647,6 +647,123 @@
   font-size: 14px;
   white-space: nowrap;
 }
+.workspace-management {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.workspace-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.workspace-edit,
+.workspace-requests {
+  background: #fff;
+  border: 1px solid #e3e3e3;
+  border-radius: 16px;
+  padding: 18px;
+}
+.workspace-edit h2,
+.workspace-requests h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+.workspace-edit p,
+.workspace-requests p {
+  margin: 0;
+  font-size: 13px;
+}
+.workspace-edit fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  padding: 0;
+  margin: 12px 0 0;
+  border: 0;
+  min-width: 0;
+}
+.workspace-edit label {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 165px;
+  font-weight: 500;
+  font-size: 13px;
+  min-width: 0;
+}
+.workspace-edit input,
+.workspace-edit select {
+  padding: 8px 10px;
+  min-height: 38px;
+  width: 100%;
+  border: 1px solid #d7dcd3;
+  border-radius: 8px;
+  background: #fafbf9;
+  color: #232923;
+  font: inherit;
+}
+.workspace-edit fieldset > p {
+  flex-basis: 100%;
+}
+.workspace-requests ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspace-requests li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid #eef0ec;
+  font-size: 13px;
+}
+.workspace-request-status {
+  text-transform: capitalize;
+}
+.organization-approval {
+  display: grid;
+  gap: 8px;
+}
+.organization-approval fieldset {
+  display: grid;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.organization-approval legend {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.organization-approval label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workspace-notice {
+  margin: 0;
+  color: #315b46;
+  font-size: 14px;
+}
+.workspace-share-id {
+  margin: 12px 0 8px;
+  font-size: 12px;
+}
+.workspace-share-id code,
+.workspace-requests code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .owned-workspaces {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -701,6 +818,9 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+.owned-space:only-child {
+  grid-column: 1 / -1;
 }
 .owned-space {
   display: flex;

@@ -3,11 +3,11 @@ import type { Member, Scope } from "./types";
 export type Workspace = {
   id: string;
   name: string;
-  orgId: string;
+  orgId: string | null;
   spaces: Member[];
 };
 export const workspaceId = (member: Member) =>
-  member.workspace_id ?? member.org_id;
+  member.workspace_id ?? member.org_id ?? member.key;
 export function ownedWorkspaces(members: Member[]): Workspace[] {
   const workspaces = new Map<string, Workspace>();
   for (const member of members) {

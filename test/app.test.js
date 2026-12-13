@@ -82,6 +82,7 @@ test("Google login starts a PKCE flow with secure HTTP-only cookies and a fixed 
     `${env.APP_ORIGIN}/api/auth/callback`,
   );
   assert.equal(target.searchParams.get("code_challenge_method"), "s256");
+  assert.equal(target.searchParams.get("prompt"), "select_account");
   const cookies = response.headers.get("set-cookie");
   assert.match(cookies, /HttpOnly/);
   assert.match(cookies, /Secure/);
@@ -113,6 +114,81 @@ test("Google callback returns failed attempts to sign-in and completed sessions 
     assert.equal(response.headers.get("location"), destination);
   }
   assert.deepEqual(exchanged, ["expired", "valid"]);
+});
+
+test("sign-out revokes the session and clears its browser cookie", async (t) => {
+  const user = { id: "user-one", email: "buyer@example.com" };
+  const token = "test-access-token";
+  let revoked = false;
+  const { request } = await start(t, {
+    authFactory: undefined,
+    env: {
+      ...env,
+      SUPABASE_URL: "https://identity.example.com",
+      SUPABASE_PUBLISHABLE_KEY: "public-test-key",
+    },
+    fetcher: async (url, options) => {
+      const path = new URL(url).pathname;
+      if (path === "/auth/v1/token") {
+        return Response.json({
+          access_token: token,
+          refresh_token: "test-refresh-token",
+          expires_in: 3600,
+          token_type: "bearer",
+          user,
+        });
+      }
+      assert.equal(
+        new Headers(options.headers).get("Authorization"),
+        `Bearer ${token}`,
+      );
+      if (path === "/auth/v1/user") return Response.json(user);
+      if (path === "/rest/v1/rpc/worktime_directory")
+        return Response.json({
+          organizations: [],
+          workspaces: [],
+          incoming_requests: [],
+          outgoing_requests: [],
+          incoming_organization_requests: [],
+          outgoing_organization_requests: [],
+        });
+      assert.equal(path, "/auth/v1/logout");
+      assert.equal(options.method, "POST");
+      revoked = true;
+      return new Response(null, { status: 204 });
+    },
+  });
+  const entry = await request("/api/auth/google", { redirect: "manual" });
+  const verifier = entry.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";", 1)[0])
+    .join("; ");
+  const signedIn = await request("/api/auth/callback?code=test-code", {
+    redirect: "manual",
+    headers: { Cookie: verifier },
+  });
+  assert.equal(signedIn.headers.get("location"), "/");
+  const sessionCookie = signedIn.headers
+    .getSetCookie()
+    .find((cookie) => cookie.startsWith("sb-identity-auth-token="))
+    ?.split(";", 1)[0];
+  assert.ok(sessionCookie);
+  const session = await request("/api/session", {
+    headers: { Cookie: sessionCookie },
+  });
+  assert.equal((await session.json()).user.id, user.id);
+
+  const logout = await request("/api/auth/logout", {
+    method: "POST",
+    headers: { Cookie: sessionCookie, Origin: env.APP_ORIGIN },
+  });
+  assert.equal(logout.status, 204);
+  assert.equal(revoked, true);
+  assert.match(
+    logout.headers.get("set-cookie"),
+    /sb-identity-auth-token=;[^,]*Max-Age=0/,
+  );
+  assert.equal((await (await request("/api/session")).json()).user, null);
 });
 
 test("verified user and explicit workspace membership are both required", async (t) => {
@@ -155,6 +231,137 @@ test("a browser demo-session flag cannot authenticate the connected gateway", as
   });
   assert.equal(response.status, 401);
   assert.equal(calls.length, 0);
+});
+
+test("workspace administration uses the signed-in Supabase client and keeps legacy memberships", async (t) => {
+  const personalId = "10000000-0000-4000-8000-000000000010";
+  const calls = [];
+  const { request } = await start(t, {
+    authFactory: (req) => ({
+      auth: {
+        getUser: async () => ({
+          data: {
+            user:
+              req.get("Cookie") === "session=valid" ? { id: "user-one" } : null,
+          },
+        }),
+      },
+      rpc: async (method, args) => {
+        calls.push({ method, args });
+        if (method === "worktime_directory")
+          return {
+            data: {
+              organizations: [],
+              workspaces: [
+                {
+                  id: personalId,
+                  name: "My Supplier Workspace",
+                  scope: "supplier",
+                  organization_id: null,
+                  organization_name: null,
+                  can_manage: true,
+                },
+              ],
+              incoming_requests: [],
+              outgoing_requests: [],
+              incoming_organization_requests: [],
+              outgoing_organization_requests: [],
+            },
+          };
+        assert.equal(method, "worktime_create_workspace");
+        return { data: personalId };
+      },
+    }),
+  });
+  const body = JSON.stringify({
+    name: " My Supplier Workspace ",
+    scope: "supplier",
+  });
+  const headers = {
+    Origin: env.APP_ORIGIN,
+    "Content-Type": "application/json",
+  };
+  const unsigned = await request("/api/workspaces", {
+    method: "POST",
+    headers,
+    body,
+  });
+  assert.equal(unsigned.status, 401);
+  assert.equal(calls.length, 0);
+  const created = await request("/api/workspaces", {
+    method: "POST",
+    headers: { ...headers, Cookie: "session=valid" },
+    body,
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(await created.json(), { id: personalId });
+  assert.deepEqual(calls[0], {
+    method: "worktime_create_workspace",
+    args: {
+      workspace_name: "My Supplier Workspace",
+      workspace_scope: "supplier",
+      target_organization: null,
+    },
+  });
+  const signedIn = await request("/api/session", {
+    headers: { Cookie: "session=valid" },
+  });
+  const session = await signedIn.json();
+  assert.deepEqual(session.memberships[0], member);
+  assert.equal(session.memberships[1].workspace_id, personalId);
+  assert.equal(session.memberships[1].negotiation_connected, false);
+  assert.deepEqual(session.workspace_directory.organizations, []);
+});
+
+test("managed workspace membership is checked before a negotiation request", async (t) => {
+  const workspaceId = "10000000-0000-4000-8000-000000000010";
+  const orgId = "10000000-0000-4000-8000-000000000020";
+  const { request, calls } = await start(t, {
+    env: {
+      ...env,
+      WORKSPACE_INTEGRATIONS_JSON: JSON.stringify({
+        [workspaceId]: { client_id: "fixture", client_secret: "fixture" },
+      }),
+    },
+    authFactory: (req) => ({
+      auth: {
+        getUser: async () => ({ data: { user: { id: "user-one" } } }),
+      },
+      rpc: async (method, args) => {
+        assert.equal(method, "worktime_workspace");
+        assert.equal(args.workspace_id, workspaceId);
+        const mode = req.get("Cookie");
+        if (mode === "session=missing-grant") return { data: null };
+        const organization_id = mode === "session=personal" ? null : orgId;
+        return {
+          data: {
+            id: workspaceId,
+            name: "Sourcing",
+            scope: "buyer",
+            organization_id,
+            organization_name: organization_id ? "Worktime organization" : null,
+            can_manage: false,
+          },
+        };
+      },
+    }),
+  });
+  for (const [mode, expected] of [
+    ["missing-grant", 403],
+    ["personal", 409],
+  ]) {
+    const response = await request("/api/requisitions", {
+      headers: { Cookie: `session=${mode}`, "X-Workspace": workspaceId },
+    });
+    assert.equal(response.status, expected);
+  }
+  assert.equal(calls.length, 0);
+  const response = await request("/api/requisitions", {
+    headers: { Cookie: "session=granted", "X-Workspace": workspaceId },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calls[0].org_id, orgId);
+  assert.equal(calls[0].scope, "buyer");
 });
 
 test("one verified user can open distinct Buyer and Supplier contexts for the same organization", async (t) => {

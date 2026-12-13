@@ -1,5 +1,7 @@
-import type { Adapter, Member } from "./types";
-export function createLiveAdapter(): Adapter {
+import type { Adapter, Member, WorkspaceActions } from "./types";
+export function createLiveAdapter(): Adapter & {
+  workspaceActions: WorkspaceActions;
+} {
   async function request(
     path: string,
     member?: Member,
@@ -21,8 +23,40 @@ export function createLiveAdapter(): Adapter {
     }
     return r;
   }
+  const change = async (path: string, body?: object, method = "POST") => {
+    await request(path, undefined, {
+      method,
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  };
+  const workspacePath = (id: string) => `/workspaces/${encodeURIComponent(id)}`;
+  const organizationPath = (id: string) =>
+    `/organizations/${encodeURIComponent(id)}`;
   return {
     sample: false,
+    workspaceActions: {
+      createOrganization: (name) => change("/organizations", { name }),
+      requestOrganizationAccess: (id) =>
+        change(`${organizationPath(id)}/access-requests`),
+      decideOrganizationAccess: (id, requester, decision, workspace_ids) =>
+        change(
+          `${organizationPath(id)}/access-requests/${encodeURIComponent(requester)}`,
+          { decision, workspace_ids },
+          "PATCH",
+        ),
+      createWorkspace: (input) => change("/workspaces", input),
+      anchorWorkspace: (id, organization_id) =>
+        change(`${workspacePath(id)}/anchor`, { organization_id }),
+      requestAccess: (id) => change(`${workspacePath(id)}/access-requests`),
+      grantAccess: (id, email) =>
+        change(`${workspacePath(id)}/grants`, { email }),
+      decideAccess: (id, requester, decision) =>
+        change(
+          `${workspacePath(id)}/access-requests/${encodeURIComponent(requester)}`,
+          { decision },
+          "PATCH",
+        ),
+    },
     agents: async (m) => (await (await request("/agents", m)).json()).agents,
     session: async () => {
       const r = await request("/session");

@@ -38,7 +38,8 @@ import {
   readRoute,
   type EntryRoute,
 } from "./workspaces";
-import type { Session } from "./types";
+import type { Session, WorkspaceActions } from "./types";
+import WorkspaceManagement, { type WorkspaceTask } from "./WorkspaceManagement";
 import MarketingPage, {
   marketingSections,
   marketingSectionForRoute,
@@ -207,6 +208,13 @@ export default function Entry() {
     }
     navigate(`/app/${spaceStore.read(next).page}`);
   }
+  async function refreshLiveSession() {
+    const userId = liveSession.user?.id;
+    const next = await liveAdapter.session();
+    setLiveSession((previous) =>
+      previous.user?.id === userId ? next : previous,
+    );
+  }
   async function signOut() {
     if (demoAuth) {
       clearDemoSession(sessionStorage);
@@ -288,6 +296,14 @@ export default function Entry() {
           onChoose={chooseSpace}
           onSignOut={() => void signOut().catch((e) => setError(e.message))}
           error={error}
+          management={
+            demoAuth
+              ? undefined
+              : {
+                  actions: liveAdapter.workspaceActions,
+                  refresh: refreshLiveSession,
+                }
+          }
         />
       ) : (
         <MarketingPage onOpen={openWorkplace} />
@@ -587,14 +603,18 @@ function WorkspaceChooser({
   onChoose,
   onSignOut,
   error,
+  management,
 }: {
   session: Session;
   current: string;
   onChoose: (key: string) => void;
   onSignOut: () => void;
   error: string;
+  management?: { actions: WorkspaceActions; refresh: () => Promise<void> };
 }) {
   const spaces = ownedWorkspaces(session.memberships);
+  const [task, setTask] = useState<WorkspaceTask | null>(null);
+  const directory = session.workspace_directory;
   return (
     <section className="workplace-chooser">
       <span className="entry-eyebrow">
@@ -622,58 +642,131 @@ function WorkspaceChooser({
           {error}
         </div>
       )}
+      {directory && management && (
+        <WorkspaceManagement
+          directory={directory}
+          actions={management.actions}
+          refresh={management.refresh}
+          task={task}
+          onTask={setTask}
+        />
+      )}
       <div className="owned-workspaces">
-        {spaces.map((workspace) => (
-          <article className="owned-workspace" key={workspace.id}>
-            <div className="owned-workspace-heading">
-              <div className="org-avatar">{workspace.name.slice(0, 1)}</div>
-              <div>
-                <h2>{workspace.name}</h2>
-                <p>Workspace · {workspace.orgId}</p>
+        {spaces.map((workspace) => {
+          const space = workspace.spaces[0];
+          const managed = space.can_manage !== undefined;
+          return (
+            <article className="owned-workspace" key={workspace.id}>
+              <div className="owned-workspace-heading">
+                <div className="org-avatar">{workspace.name.slice(0, 1)}</div>
+                <div>
+                  <h2>{workspace.name}</h2>
+                  <p>
+                    {managed
+                      ? workspace.orgId
+                        ? `Organization · ${space.organization_name}`
+                        : "Personal workspace"
+                      : `Workspace · ${workspace.orgId}`}
+                  </p>
+                </div>
+                <span className="workspace-access-tag">
+                  {managed
+                    ? space.can_manage
+                      ? "Owner"
+                      : "Member"
+                    : "Your access"}
+                </span>
               </div>
-              <span className="workspace-access-tag">Your access</span>
-            </div>
-            <div className="owned-spaces">
-              {workspace.spaces.map((space) => (
-                <button
-                  key={space.key}
-                  onClick={() => onChoose(space.key)}
-                  className={`owned-space ${space.key === current ? "last-space" : ""}`}
-                >
-                  <div>
-                    {space.scope === "buyer" ? (
-                      <ShoppingBag size={21} />
+              <div className="owned-spaces">
+                {workspace.spaces.map((space) => (
+                  <button
+                    key={space.key}
+                    onClick={() => onChoose(space.key)}
+                    className={`owned-space ${space.key === current ? "last-space" : ""}`}
+                  >
+                    <div>
+                      {space.scope === "buyer" ? (
+                        <ShoppingBag size={21} />
+                      ) : (
+                        <BriefcaseBusiness size={21} />
+                      )}
+                      <ShieldCheck size={13} />
+                    </div>
+                    <strong>
+                      {space.scope === "buyer" ? "Buyer" : "Supplier"}
+                    </strong>
+                    <span>
+                      {space.scope === "buyer"
+                        ? "Source, compare and review."
+                        : "Quote, negotiate and review."}
+                    </span>
+                    <small>
+                      {space.key === current
+                        ? "Continue your work"
+                        : "Open private space"}
+                    </small>
+                  </button>
+                ))}
+              </div>
+              {managed && workspace.orgId && (
+                <p className="workspace-share-id">
+                  Workspace ID <code>{workspace.id}</code>
+                </p>
+              )}
+              {directory &&
+                space.can_manage &&
+                (workspace.orgId ||
+                  directory.organizations.some(
+                    (organization) => organization.can_manage,
+                  )) && (
+                  <div className="workspace-actions">
+                    {workspace.orgId ? (
+                      <button
+                        type="button"
+                        className="soft-button"
+                        onClick={() =>
+                          setTask({
+                            kind: "grant",
+                            id: workspace.id,
+                            name: workspace.name,
+                          })
+                        }
+                      >
+                        Grant access
+                      </button>
                     ) : (
-                      <BriefcaseBusiness size={21} />
+                      <button
+                        type="button"
+                        className="soft-button"
+                        onClick={() =>
+                          setTask({
+                            kind: "anchor",
+                            id: workspace.id,
+                            name: workspace.name,
+                          })
+                        }
+                      >
+                        Attach to organization
+                      </button>
                     )}
-                    <ShieldCheck size={13} />
                   </div>
-                  <strong>
-                    {space.scope === "buyer" ? "Buyer" : "Supplier"}
-                  </strong>
-                  <span>
-                    {space.scope === "buyer"
-                      ? "Source, compare and review."
-                      : "Quote, negotiate and review."}
-                  </span>
-                  <small>
-                    {space.key === current
-                      ? "Continue your work"
-                      : "Open private space"}
-                  </small>
-                </button>
-              ))}
-            </div>
-          </article>
-        ))}
+                )}
+            </article>
+          );
+        })}
       </div>
       {!spaces.length && (
         <div className="entry-empty">
           <ShieldCheck size={28} />
-          <h2>Your workspace access is pending.</h2>
+          <h2>
+            {directory
+              ? "Start with a workspace"
+              : "Your workspace access is pending."}
+          </h2>
           <p>
-            An administrator needs to assign your account to a workspace and its
-            permitted private spaces.
+            {directory
+              ? "Create a personal workspace or request to join an organization using its ID."
+              : "An administrator needs to assign your account to a workspace and its permitted private spaces."}
           </p>
         </div>
       )}
