@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AppError, safeId } from "./contracts.js";
-import { procurementCommand } from "../src/procurement.ts";
+import { procurementCommand } from "../shared/procurement.js";
 
 export async function procurementRpc(client, operation, args) {
   if (typeof client.rpc === "function") {
