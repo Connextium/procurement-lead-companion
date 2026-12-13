@@ -72,7 +72,7 @@ export default function WorkspaceManagement({
     void run(async () => {
       switch (task.kind) {
         case "organization":
-          await actions.createOrganization(field("name"));
+          await actions.createOrganization(field("name"), field("code"));
           break;
         case "workspace":
           await actions.createWorkspace({
@@ -171,6 +171,18 @@ export default function WorkspaceManagement({
                   ? "Organization name"
                   : "Workspace name"}
                 <input name="name" required maxLength={120} autoFocus />
+              </label>
+            )}
+            {task.kind === "organization" && (
+              <label>
+                Organization code
+                <input
+                  name="code"
+                  required
+                  maxLength={24}
+                  pattern="[A-Za-z0-9-]{2,24}"
+                  title="Use 2-24 letters, numbers, or hyphens."
+                />
               </label>
             )}
             {task.kind === "workspace" && (
@@ -272,6 +284,9 @@ export default function WorkspaceManagement({
             {ownedOrganizations.map((organization) => (
               <li key={organization.id}>
                 <strong>{organization.name}</strong>
+                <span>
+                  Organization code <code>{organization.code}</code>
+                </span>
                 <span>
                   Organization ID <code>{organization.id}</code>
                 </span>

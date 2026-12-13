@@ -21,8 +21,8 @@ begin
   assert not has_schema_privilege('authenticated', 'worktime', 'usage');
   execute 'set local role authenticated';
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
-  org := public.worktime_create_organization('Worktime testing');
-  second_org := public.worktime_create_organization('Second organization');
+  org := public.worktime_create_organization('Worktime testing', 'WORKTIME-TEST');
+  second_org := public.worktime_create_organization('Second organization', 'SECOND-ORG');
   personal := public.worktime_create_workspace('My private draft', 'supplier');
   buyer := public.worktime_create_workspace('Purchasing', 'buyer', org);
   supplier := public.worktime_create_workspace('Supplying', 'supplier', org);
@@ -30,6 +30,7 @@ begin
   assert public.worktime_workspace(personal)->>'scope' = 'supplier';
   assert public.worktime_workspace(personal)->>'organization_id' is null;
   assert jsonb_array_length(public.worktime_directory()->'workspaces') = 4;
+  assert public.worktime_directory()->'organizations'->0->>'code' = 'SECOND-ORG';
 
   perform set_config('request.jwt.claim.sub', applicant::text, true);
   assert public.worktime_workspace(personal) is null;
@@ -54,6 +55,11 @@ begin
     perform public.worktime_anchor_workspace(personal, org);
     raise exception 'A non-owner attached a personal workspace';
   exception when sqlstate 'PT403' then null;
+  end;
+  begin
+    perform public.worktime_create_organization('Duplicate code', 'worktime-test');
+    raise exception 'An owner reused an existing organization code';
+  exception when sqlstate 'PT409' then null;
   end;
   perform public.worktime_request_organization_access(org);
   perform public.worktime_request_organization_access(org);

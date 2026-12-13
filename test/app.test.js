@@ -313,6 +313,65 @@ test("workspace administration uses the signed-in Supabase client and keeps lega
   assert.deepEqual(session.workspace_directory.organizations, []);
 });
 
+test("organization creation requires and normalizes a global organization code", async (t) => {
+  const organizationId = "10000000-0000-4000-8000-000000000022";
+  const calls = [];
+  const { request } = await start(t, {
+    authFactory: (req) => ({
+      auth: {
+        getUser: async () => ({
+          data: {
+            user:
+              req.get("Cookie") === "session=valid" ? { id: "user-one" } : null,
+          },
+        }),
+      },
+      rpc: async (method, args) => {
+        calls.push({ method, args });
+        if (method === "worktime_directory")
+          return {
+            data: {
+              organizations: [],
+              workspaces: [],
+              incoming_requests: [],
+              outgoing_requests: [],
+              incoming_organization_requests: [],
+              outgoing_organization_requests: [],
+            },
+          };
+        assert.equal(method, "worktime_create_organization");
+        return { data: organizationId };
+      },
+    }),
+  });
+  const headers = {
+    Origin: env.APP_ORIGIN,
+    "Content-Type": "application/json",
+    Cookie: "session=valid",
+  };
+  const invalid = await request("/api/organizations", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ name: "Acme", code: "*" }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(calls.length, 0);
+  const created = await request("/api/organizations", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ name: "Acme Electronics", code: " acme-01 " }),
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(await created.json(), { id: organizationId });
+  assert.deepEqual(calls[0], {
+    method: "worktime_create_organization",
+    args: {
+      organization_name: "Acme Electronics",
+      organization_code: "ACME-01",
+    },
+  });
+});
+
 test("managed workspace membership is checked before a negotiation request", async (t) => {
   const workspaceId = "10000000-0000-4000-8000-000000000010";
   const orgId = "10000000-0000-4000-8000-000000000020";

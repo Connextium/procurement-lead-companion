@@ -25,6 +25,7 @@ export type WorkspaceDirectory = {
   organizations: {
     id: string;
     name: string;
+    code: string;
     can_manage: boolean;
     workspaces: {
       id: string;
@@ -56,7 +57,7 @@ export type WorkspaceDirectory = {
   }[];
 };
 export type WorkspaceActions = {
-  createOrganization: (name: string) => Promise<void>;
+  createOrganization: (name: string, code: string) => Promise<void>;
   requestOrganizationAccess: (id: string) => Promise<void>;
   decideOrganizationAccess: (
     id: string,

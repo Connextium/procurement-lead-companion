@@ -54,7 +54,8 @@ export function createLiveAdapter(): Adapter & {
         ).requisition_id,
     }),
     workspaceActions: {
-      createOrganization: (name) => change("/organizations", { name }),
+      createOrganization: (name, code) =>
+        change("/organizations", { name, code }),
       requestOrganizationAccess: (id) =>
         change(`${organizationPath(id)}/access-requests`),
       decideOrganizationAccess: (id, requester, decision, workspace_ids) =>

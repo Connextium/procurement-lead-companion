@@ -14,7 +14,7 @@ begin
  assert not has_table_privilege('authenticated','worktime.products','select');
  execute 'set local role authenticated';
  perform set_config('request.jwt.claim.sub',buyer::text,true);
- buyer_org:=public.worktime_create_organization('Buyer testing');
+ buyer_org:=public.worktime_create_organization('Buyer testing','BUYER-TEST');
  bw:=public.worktime_create_workspace('Buyer','buyer',buyer_org);
  personal:=public.worktime_create_workspace('Personal','buyer');
  product:=(public.worktime_procurement_command(bw,'{"type":"product.create","code":"SENSOR-100","name":"Temperature sensor","specification":"IP65 enclosure","reason":"Initial requirement"}')->>'id')::uuid;
@@ -27,7 +27,7 @@ begin
   raise exception 'Personal workspace sent a trading invitation';
  exception when sqlstate 'PT409' then null; end;
  perform set_config('request.jwt.claim.sub',supplier::text,true);
- supplier_org:=public.worktime_create_organization('Supplier testing');
+ supplier_org:=public.worktime_create_organization('Supplier testing','SUPPLIER-TEST');
  sw:=public.worktime_create_workspace('Supply','supplier',supplier_org);
  wrong_role:=public.worktime_create_workspace('Buy','buyer',supplier_org);
  begin
@@ -38,7 +38,7 @@ begin
  exception when sqlstate 'PT404' then null;end;
  assert jsonb_array_length(public.worktime_procurement_read(sw)->'relationships')=1;
  perform set_config('request.jwt.claim.sub',outsider::text,true);
- outsider_org:=public.worktime_create_organization('Other supplier');
+ outsider_org:=public.worktime_create_organization('Other supplier','OUTSIDER-TEST');
  outsider_workspace:=public.worktime_create_workspace('Other supply','supplier',outsider_org);
  assert jsonb_array_length(public.worktime_procurement_read(outsider_workspace)->'relationships')=0;
  begin

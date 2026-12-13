@@ -12,6 +12,7 @@ test("workspace and procurement database policies run against PostgreSQL", async
     for (const path of [
       "supabase/migrations/20261212000100_worktime_workspaces.sql",
       "supabase/migrations/20261213000100_procurement_modules.sql",
+      "supabase/migrations/20261213000200_organization_codes.sql",
       "supabase/tests/workspaces.sql",
       "supabase/tests/procurement.sql",
     ])

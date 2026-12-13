@@ -33,7 +33,7 @@ Set:
 | `SUPABASE_PUBLISHABLE_KEY` | The Auth project's publishable key         |
 | `VITE_SAMPLE_MODE`         | `false`                                    |
 
-Store the Google client secret in the Supabase provider settings. After signing in, users can create personal workspaces and organizations. Users request organization access by ID. Owners approve membership and may grant selected workspaces in the same action. The authorization rules and user flows are in [Organizations and workspaces](ROLE_SPACES.md).
+Store the Google client secret in the Supabase provider settings. After signing in, users can create personal workspaces and organizations. Organization creation now requires a globally unique organization code (for example a stock-code format) in addition to the name. Users request organization access by ID. Owners approve membership and may grant selected workspaces in the same action. The authorization rules and user flows are in [Organizations and workspaces](ROLE_SPACES.md).
 
 For existing server-managed assignments, the `WORKSPACE_MEMBERSHIPS_JSON` compatibility setting accepts a map keyed by verified Supabase user UUID.
 

@@ -10,9 +10,9 @@ To convert it, create or select an organization you own and choose **Attach to o
 
 ## Organization workspaces
 
-Choose **Create organization** and enter its name. The creator owns the organization and manages its workspaces. Choose **Create workspace**, select that organization, and select Buyer or Supplier. You can create multiple workspaces in an organization and grant access to each individually.
+Choose **Create organization** and enter its name and organization code. The code must be globally unique and can follow your stock-code convention. The creator owns the organization and manages its workspaces. Choose **Create workspace**, select that organization, and select Buyer or Supplier. You can create multiple workspaces in an organization and grant access to each individually.
 
-1. The owner shares the **Organization ID** shown under **Your organizations**.
+1. The owner shares the **Organization ID** shown under **Your organizations**. The **Organization code** is a globally unique business identifier for procurement and reporting.
 2. A signed-in user selects **Join organization** and enters that ID. While the request is pending, the organization’s workspace catalogue is private.
 3. Under **Organization requests to review**, the owner can select Buyer or Supplier workspaces to grant and choose **Approve organization access**. Organization membership and all selected workspace grants take effect in one transaction. An approval with zero selected workspaces grants catalogue access.
 4. Approved members see the organization’s workspace catalogue and can request access to additional workspaces from the list or by Workspace ID.
