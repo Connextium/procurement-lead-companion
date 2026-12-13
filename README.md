@@ -72,3 +72,7 @@ Tests cover membership and origin checks, Google PKCE initiation, principal-spec
 - [Stripe, credit ledger and production tasks](docs/RESERVED_TASKS.md)
 
 The interface uses a floating sidebar, neutral surfaces, rounded panels and restrained Figtree typography. Advisor remains alongside the work. Monthly/yearly plans and allowances are proposals until billing setup is complete.
+
+### Procurement modules
+
+Sourcing, Products & specifications, and role-specific Suppliers/Customers are described in [Procurement modules](docs/PROCUREMENT_MODULES.md), including migration, optional invitation email setup, session/document lineage, and operational limits. The demo supports the same workflow with synthetic data; connected modules use authenticated workspace storage.

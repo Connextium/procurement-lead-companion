@@ -1,3 +1,4 @@
+import type { ProcurementAdapter } from "./procurement";
 export type Scope = "buyer" | "supplier";
 export type Status =
   | "SUBMITTED"
@@ -134,6 +135,7 @@ export type Agent = {
 };
 export type Adapter = {
   sample: boolean;
+  procurement: (member: Member) => ProcurementAdapter;
   agents: (m: Member) => Promise<Agent[]>;
   session: () => Promise<Session>;
   list: (m: Member) => Promise<Requisition[]>;
@@ -145,7 +147,11 @@ export type Adapter = {
     id: string,
     data: DecisionInput,
     key: string,
-  ) => Promise<{ status: Status; new_requisition_id?: string }>;
+  ) => Promise<{
+    status: Status;
+    new_requisition_id?: string;
+    linkage_warning?: string;
+  }>;
   chat: (
     m: Member,
     message: string,

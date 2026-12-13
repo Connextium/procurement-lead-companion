@@ -83,3 +83,9 @@ Primary implementation references:
 ## Workspace and private-space access
 
 One verified identity can have both Buyer and Supplier workspaces for the same organization. Each role uses its own credential scope. The UI restores each private space independently during the browser session. See [Organizations and workspaces](ROLE_SPACES.md).
+
+## Procurement modules and trading invitations
+
+Apply `20261213000100_procurement_modules.sql` after the workspace migration. The implementation and boundaries are in [Procurement modules](PROCUREMENT_MODULES.md). Run `npm test` to exercise both SQL policy suites against PostgreSQL before applying to staging.
+
+To enable invitation email, configure `RESEND_API_KEY` and a verified `RELATIONSHIP_EMAIL_FROM` on the server. Without them, invitations are saved and clearly marked **Email not sent**. Confirm `APP_ORIGIN` is the deployed application origin. Verify invitation delivery and acceptance with separate Buyer and Supplier accounts before enabling it for customers.

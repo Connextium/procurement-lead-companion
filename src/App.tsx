@@ -49,6 +49,7 @@ import type {
   Status,
 } from "./types";
 
+import ProcurementModules from "./modules/ProcurementModules";
 import Brand from "./Brand";
 import {
   ownedWorkspaces,
@@ -71,7 +72,8 @@ const statusNames: Record<Status, string> = {
 const navItems: { id: AppPage; label: string; icon: LucideIcon }[] = [
   { id: "home", label: "Home", icon: Command },
   { id: "chat", label: "Conversations", icon: MessageSquare },
-  { id: "requisitions", label: "Requisitions", icon: Layers },
+  { id: "sourcing", label: "Sourcing", icon: Layers },
+  { id: "products", label: "Products & specifications", icon: Layers },
   { id: "relationships", label: "Relationships", icon: Users },
   { id: "documents", label: "Documents", icon: FileText },
   { id: "agents", label: "Agents", icon: Sparkles },
@@ -178,6 +180,7 @@ export default function Workplace({
     [selected, setSelected] = useState<Requisition | null>(null),
     [agents, setAgents] = useState<Agent[]>([]),
     [agentId, setAgentId] = useState(initialState.agentId);
+  const [moduleCreate, setModuleCreate] = useState(0);
   const [page, setPage] = useState<AppPage>(() => {
     const route = readRoute(location.hash);
     return route.kind === "workplace" ? route.page : initialState.page;
@@ -392,13 +395,15 @@ export default function Workplace({
       if (e !== epoch.current) return;
       setSelected(value);
       setCases((old) =>
-        old.map((item) =>
-          item.requisition_id === value.requisition_id
-            ? { ...item, ...value }
-            : item,
-        ),
+        old.some((item) => item.requisition_id === value.requisition_id)
+          ? old.map((item) =>
+              item.requisition_id === value.requisition_id
+                ? { ...item, ...value }
+                : item,
+            )
+          : [value, ...old],
       );
-      go("requisitions");
+      go("sourcing");
     } catch (err) {
       if (e === epoch.current) notify((err as Error).message);
     } finally {
@@ -525,7 +530,7 @@ export default function Workplace({
         const result = await adapter.create(member, create);
         mutated = true;
         id = result.requisition_id;
-        notice = "Requisition submitted. The supplier can now quote.";
+        notice = "Negotiation submitted. The supplier can now quote.";
       } else if (action === "quote" && selected) {
         const result = await adapter.quote(
           member,
@@ -558,7 +563,8 @@ export default function Workplace({
         notice =
           action === "approve"
             ? "Human decision recorded."
-            : "A new negotiation attempt is queued.";
+            : (result.linkage_warning ??
+              "A new negotiation attempt is queued.");
       }
       if (!id) return;
       // Close the action immediately after acknowledgment so a failed refresh never resubmits it.
@@ -582,7 +588,7 @@ export default function Workplace({
           setMandate("");
         }
         setSelected(null);
-        go("requisitions");
+        go("sourcing");
         notify(notice);
       }
       const [detail, rows] = await Promise.all([
@@ -625,20 +631,10 @@ export default function Workplace({
         "RENEGOTIATING",
       ].includes(r.status),
   );
-  function newRequisition(prefill = "") {
-    setCreate((old) => ({
-      ...old,
-      supplier_org_id:
-        old.supplier_org_id ||
-        (sample
-          ? member.org_id === "acme-electronics"
-            ? "pacific-components"
-            : "acme-electronics"
-          : ""),
-      buyer_mandate: prefill || old.buyer_mandate,
-    }));
-    setError("");
-    setModal("create");
+  function newRequisition(_prefill = "") {
+    setSelected(null);
+    setModuleCreate((n) => n + 1);
+    go("sourcing");
   }
   function composer(side = false) {
     const text = side ? advisorInput : chatInput;
@@ -789,6 +785,24 @@ export default function Workplace({
     );
   }
   function content() {
+    if (
+      page === "products" ||
+      page === "relationships" ||
+      (page === "sourcing" && !selected)
+    )
+      return (
+        <ProcurementModules
+          adapter={adapter}
+          member={member}
+          page={page}
+          negotiations={cases}
+          openNegotiation={(r) => void openCase(r)}
+          createRequest={moduleCreate}
+          onCreateHandled={() => setModuleCreate(0)}
+          busyChange={setBusy}
+        />
+      );
+
     if (!connected)
       return (
         <section className="welcome">
@@ -806,7 +820,7 @@ export default function Workplace({
             >
               <Plus size={16} />
               {member.scope === "buyer"
-                ? "Draft a requisition"
+                ? "New sourcing event"
                 : "Draft a quote"}
             </button>
             <button onClick={onChooseWorkspace}>Manage workspaces</button>
@@ -838,15 +852,13 @@ export default function Workplace({
             <div className="suggestions">
               <button
                 onClick={() =>
-                  member?.scope === "buyer"
-                    ? newRequisition()
-                    : go("requisitions")
+                  member?.scope === "buyer" ? newRequisition() : go("sourcing")
                 }
               >
                 <Plus size={14} />
                 {member?.scope === "buyer"
-                  ? "Draft a requisition"
-                  : "Find a requisition"}
+                  ? "New sourcing event"
+                  : "View sourcing"}
               </button>
               <button
                 onClick={() =>
@@ -871,11 +883,8 @@ export default function Workplace({
           <section className="recent">
             <div className="section-title">
               <h2>Pick up where you left off</h2>
-              <button
-                className="text-button"
-                onClick={() => go("requisitions")}
-              >
-                All requisitions
+              <button className="text-button" onClick={() => go("sourcing")}>
+                All sourcing
               </button>
             </div>
             <div className="case-list">
@@ -972,15 +981,15 @@ export default function Workplace({
           </div>
         </section>
       );
-    if (page === "requisitions" && selected)
+    if (page === "sourcing" && selected)
       return (
         <section className="detail-page">
           <button className="back-button" onClick={() => setSelected(null)}>
-            All requisitions
+            All sourcing
           </button>
           <div className="page-heading">
             <div className="eyebrow">{selected.requisition_id}</div>
-            <h1>{selected.title?.split(" · ")[0] ?? "Your requisition"}</h1>
+            <h1>{selected.title?.split(" · ")[0] ?? "Your negotiation"}</h1>
             <div className="detail-meta">
               <Badge status={selected.status} />
               <span>Updated {date(selected.updated_at)}</span>
@@ -990,6 +999,13 @@ export default function Workplace({
               </button>
             </div>
           </div>
+          {selected.renegotiated_from_id && (
+            <div className="notice">
+              This session follows {selected.renegotiated_from_id}. Previous
+              results and documents remain available under Sourcing and
+              Documents.
+            </div>
+          )}
           <div className="party-strip">
             <div>
               <small>BUYER</small>
@@ -1106,7 +1122,7 @@ export default function Workplace({
                 className="soft-button"
                 onClick={() => startReview("renegotiate")}
               >
-                Request a new attempt
+                Re-negotiate
               </button>
               <button
                 className="primary-button"
@@ -1126,153 +1142,6 @@ export default function Workplace({
           )}
         </section>
       );
-    if (page === "requisitions")
-      return (
-        <section>
-          <div className="page-heading split">
-            <div>
-              <div className="eyebrow">A PLACE FOR EACH CONVERSATION</div>
-              <h1>Requisitions.</h1>
-              <p>From a clear opening ask to a considered decision.</p>
-            </div>
-            {member?.scope === "buyer" && (
-              <button
-                className="primary-button"
-                onClick={() => newRequisition()}
-              >
-                <Plus size={16} />
-                New requisition
-              </button>
-            )}
-          </div>
-          <div className="list-toolbar">
-            <div className="search-input">
-              <Search size={16} />
-              <input
-                aria-label="Search requisitions"
-                maxLength={300}
-                placeholder="Find a requisition…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <select
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="all">All statuses</option>
-              {Object.entries(statusNames).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-            <button
-              className="icon-button"
-              aria-label="Refresh requisitions"
-              onClick={() => void refresh()}
-            >
-              <RefreshCw size={16} className={loading ? "spin" : ""} />
-            </button>
-          </div>
-          <div className="case-list">
-            {visible.length ? (
-              visible.map(caseRow)
-            ) : (
-              <Empty
-                title={
-                  loading
-                    ? "Loading requisitions…"
-                    : "A little space for the next one"
-                }
-              >
-                <p>
-                  {search
-                    ? "Try a different search or status."
-                    : "Your organization’s requisitions will appear here."}
-                </p>
-              </Empty>
-            )}
-          </div>
-          <div className="mini-summary">
-            <span>{cases.length} requisitions</span>
-            <span>{ready.length} ready for your review</span>
-          </div>
-        </section>
-      );
-    if (page === "relationships") {
-      const orgs = [
-        ...new Set(
-          cases.map((r) =>
-            member?.scope === "buyer" ? r.supplier_org_id : r.buyer_org_id,
-          ),
-        ),
-      ];
-      return (
-        <section>
-          <div className="page-heading">
-            <div className="eyebrow">
-              {member?.scope === "buyer"
-                ? "SUPPLIER RELATIONSHIPS"
-                : "CUSTOMER RELATIONSHIPS"}
-            </div>
-            <h1>People behind the terms.</h1>
-            <p>A shared view of the organizations you work with.</p>
-          </div>
-          <div className="relationship-grid">
-            {orgs.map((org) => {
-              const linked = cases.filter(
-                (r) => r.supplier_org_id === org || r.buyer_org_id === org,
-              );
-              return (
-                <button
-                  className="relationship-card"
-                  key={org}
-                  onClick={() => {
-                    setSearch(org);
-                    setStatusFilter("all");
-                    setSelected(null);
-                    go("requisitions");
-                  }}
-                >
-                  <div className="org-avatar">
-                    {org.slice(0, 1).toUpperCase()}
-                  </div>
-                  <span className="mini-label">
-                    {member?.scope === "buyer" ? "Supplier" : "Customer"}
-                  </span>
-                  <h2>{org.replaceAll("-", " ")}</h2>
-                  <p>
-                    {linked.length} shared{" "}
-                    {linked.length === 1 ? "requisition" : "requisitions"}
-                  </p>
-                  <div className="relationship-footer">
-                    <span>View conversations</span>
-                    <ArrowUpRight size={15} />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          {!orgs.length && (
-            <Empty icon={Users} title="Relationships begin with a requisition">
-              <p>
-                Linked organizations will appear when a sourcing case is
-                created.
-              </p>
-            </Empty>
-          )}
-          <div className="gentle-note">
-            <Users size={16} />
-            <span>
-              Relationships are derived from authorized requisitions. External
-              SRM and CRM sync is a future connector.
-            </span>
-          </div>
-        </section>
-      );
-    }
     if (page === "documents")
       return (
         <section>
@@ -1468,7 +1337,7 @@ export default function Workplace({
                 <ul>
                   <li>
                     <Check size={14} />
-                    Requisition workspace
+                    Sourcing workspace
                   </li>
                   <li>
                     <Check size={14} />
@@ -1588,19 +1457,31 @@ export default function Workplace({
         )}
         <nav aria-label="Main navigation">
           {navItems
-            .filter((item) => connected || item.id === "home")
+            .filter(
+              (item) =>
+                connected ||
+                ["home", "sourcing", "products", "relationships"].includes(
+                  item.id,
+                ),
+            )
             .map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 className={`nav-item ${page === id ? "active" : ""}`}
                 onClick={() => {
-                  if (id === "requisitions") setSelected(null);
+                  if (id === "sourcing") setSelected(null);
                   go(id);
                 }}
               >
                 <Icon size={17} />
-                <span>{label}</span>
-                {id === "requisitions" && ready.length > 0 && (
+                <span>
+                  {id === "relationships"
+                    ? member.scope === "buyer"
+                      ? "Suppliers"
+                      : "Customers"
+                    : label}
+                </span>
+                {id === "sourcing" && ready.length > 0 && (
                   <small>{ready.length}</small>
                 )}
               </button>
@@ -1647,10 +1528,14 @@ export default function Workplace({
             <span className="breadcrumb">
               Workplace<span>/</span>
               <b>
-                {selected && page === "requisitions"
-                  ? "Requisition"
-                  : (navItems.find((n) => n.id === page)?.label ??
-                    "Credits & plan")}
+                {selected && page === "sourcing"
+                  ? "Negotiation"
+                  : page === "relationships"
+                    ? member.scope === "buyer"
+                      ? "Suppliers"
+                      : "Customers"
+                    : (navItems.find((n) => n.id === page)?.label ??
+                      "Credits & plan")}
               </b>
             </span>
           </div>
@@ -1745,7 +1630,7 @@ export default function Workplace({
             <div>
               <Layers size={14} />
               <span>
-                {selected ? "Requisition context" : "Workspace context"}
+                {selected ? "Negotiation context" : "Workspace context"}
               </span>
             </div>
             <small>
@@ -1815,137 +1700,6 @@ export default function Workplace({
           <CheckCircle2 size={16} />
           {toast}
         </div>
-      )}
-      {modal === "create" && (
-        <Modal
-          title="Start with a clear ask."
-          subtitle="Keep your private priorities separate from the opening position."
-          onClose={() => {
-            if (!busy) setModal(null);
-          }}
-        >
-          <form onSubmit={submit} className="editor-form">
-            <div className="form-two">
-              <label>
-                Part or reference
-                <input
-                  value={create.part_number}
-                  onChange={(e) =>
-                    setCreate({ ...create, part_number: e.target.value })
-                  }
-                  placeholder="e.g. PCB-5410"
-                  maxLength={200}
-                />
-              </label>
-              <label>
-                Maximum rounds
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={create.max_rounds}
-                  onChange={(e) =>
-                    setCreate({ ...create, max_rounds: Number(e.target.value) })
-                  }
-                  required
-                />
-              </label>
-            </div>
-            <label>
-              Supplier organization ID
-              <input
-                value={create.supplier_org_id}
-                onChange={(e) =>
-                  setCreate({ ...create, supplier_org_id: e.target.value })
-                }
-                placeholder="Your supplier’s organization ID"
-                maxLength={100}
-                required
-              />
-            </label>
-            <label>
-              Item specification
-              <textarea
-                rows={2}
-                value={create.item_specification}
-                onChange={(e) =>
-                  setCreate({ ...create, item_specification: e.target.value })
-                }
-                placeholder="Scope, demand and delivery requirements"
-                maxLength={10000}
-              />
-            </label>
-            <label>
-              <span>
-                Private buyer mandate <ShieldCheck size={13} />
-              </span>
-              <textarea
-                rows={4}
-                value={create.buyer_mandate}
-                onChange={(e) =>
-                  setCreate({ ...create, buyer_mandate: e.target.value })
-                }
-                placeholder="Your limits, priorities, fallback and financial constraints"
-                maxLength={30000}
-                required
-              />
-              {connected && (
-                <small>
-                  Sent to the negotiation service. Not shared as the opening
-                  ask.
-                </small>
-              )}
-            </label>
-            <label>
-              Shared opening ask
-              <textarea
-                rows={3}
-                value={create.buyer_opening_ask}
-                onChange={(e) =>
-                  setCreate({ ...create, buyer_opening_ask: e.target.value })
-                }
-                placeholder="The position you want the supplier to see"
-                maxLength={30000}
-              />
-            </label>
-            {connected && (
-              <div className="form-notice">
-                {sample
-                  ? "Sample creation stays in this browser. Negotiation credit costs are illustrative."
-                  : "Submitting opens a real requisition for the named supplier organization."}
-              </div>
-            )}
-            {error && (
-              <div className="error-banner" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="modal-actions">
-              <button
-                className="soft-button"
-                type="button"
-                onClick={() => setModal(null)}
-                disabled={busy}
-              >
-                Save draft
-              </button>
-              {connected && (
-                <button
-                  className="primary-button"
-                  type="submit"
-                  disabled={busy}
-                >
-                  {busy ? (
-                    <LoaderCircle size={16} className="spin" />
-                  ) : (
-                    <Plus size={16} />
-                  )}
-                  Submit requisition
-                </button>
-              )}
-            </div>
-          </form>
-        </Modal>
       )}
       {modal === "quote" && (
         <Modal

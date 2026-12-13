@@ -47,6 +47,8 @@ export const appPages = [
   "home",
   "chat",
   "requisitions",
+  "sourcing",
+  "products",
   "relationships",
   "documents",
   "agents",
@@ -62,6 +64,8 @@ export function readRoute(hash: string): EntryRoute {
   if (path === "/workspaces") return { kind: "workspaces" };
   if (path === "/how-it-works") return { kind: "how" };
   if (path === "/plans") return { kind: "plans" };
+  if (path === "/app/requisitions")
+    return { kind: "workplace", page: "sourcing" };
   if (path.startsWith("/app/"))
     return {
       kind: "workplace",

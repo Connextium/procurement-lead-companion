@@ -57,3 +57,5 @@ The current throttle is per process and IP. Production needs distributed rate li
 ## Deployment boundary
 
 The private static review Site is built with sample mode enabled and has no live API gateway. Deploy `workspace/server` plus the regular `dist/` build to a Node host for live use. Route `/api` and static content under the same HTTPS origin. The original API deployment stays independent. No original API routes, migrations, domain settings or showcase pages are changed by this implementation.
+
+The [procurement modules](PROCUREMENT_MODULES.md) add managed workspace product revisions, immutable sourcing snapshots, trading relationships and supplier session lineage. Their authenticated Supabase functions are independent of the organization/role-scoped Negotiator API. Relationship acceptance does not grant workspace membership. Agent/MCP profiles continue to use the existing configurable gateway; no module write is delegated to a read-only Advisor.
