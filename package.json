@@ -11,8 +11,8 @@
     "build": "tsc --noEmit && vite build",
     "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --experimental-strip-types --test test/*.test.js",
-    "format": "prettier --write src server test docs *.json *.js *.html *.md",
-    "format:check": "prettier --check src server test docs *.json *.js *.html *.md"
+    "format": "prettier --write src server shared test docs *.json *.js *.html *.md",
+    "format:check": "prettier --check src server shared test docs *.json *.js *.html *.md"
   },
   "dependencies": {
     "@fontsource/figtree": "^5.3.1",
@@ -28,6 +28,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "prettier": "^3.10.2",

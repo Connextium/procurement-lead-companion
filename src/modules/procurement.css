@@ -1,0 +1,124 @@
+.procurement-module .module-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.module-stack {
+  display: grid;
+  gap: 18px;
+}
+.module-editor {
+  margin-bottom: 24px;
+  border-left: 3px solid var(--accent, #365b4b);
+}
+.module-editor fieldset {
+  border: 1px solid #dfe5de;
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+.module-editor legend {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 6px;
+}
+.sourcing-line {
+  display: grid;
+  grid-template-columns: 2fr 1.2fr 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.module-check {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 0;
+}
+.module-check input {
+  width: auto;
+}
+.module-badge {
+  display: inline-block;
+  font-size: 11px;
+  padding: 5px 9px;
+  background: #e8eee9;
+  border-radius: 20px;
+  color: #365b4b;
+}
+.revision-row {
+  border-top: 1px solid #e5e8e2;
+  padding: 13px 0;
+}
+.revision-row summary {
+  cursor: pointer;
+  font-size: 13px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.revision-row .module-actions {
+  margin-top: 14px;
+}
+.revision-row p {
+  line-height: 1.7;
+}
+.revision-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  background: #f6f7f4;
+  padding: 14px;
+  border-radius: 10px;
+  margin-top: 12px;
+}
+.module-session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid #e5e8e2;
+  padding: 14px 0;
+}
+.module-session p,
+.module-stack .case-row p {
+  font-size: 12px;
+  margin: 5px 0;
+}
+.module-section {
+  margin-top: 38px;
+}
+.module-search {
+  border: 1px solid #dfe5de;
+  background: white;
+  padding: 10px 12px;
+  border-radius: 10px;
+  width: min(250px, 50%);
+}
+.procurement-module .relationship-card {
+  overflow-wrap: anywhere;
+}
+.procurement-module .case-row {
+  width: 100%;
+  text-align: left;
+}
+@media (max-width: 760px) {
+  .sourcing-line {
+    grid-template-columns: 1fr 1fr;
+  }
+  .revision-compare {
+    grid-template-columns: 1fr;
+  }
+  .module-session {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .procurement-module .page-heading.split {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+}

@@ -17,6 +17,7 @@ import {
   decisionSchema,
   idempotencySchema,
 } from "./contracts.js";
+import { registerProcurementRoutes, procurementRpc } from "./procurement.js";
 import { createNegotiator } from "./negotiator.js";
 import { answerAdvisor } from "./advisor.js";
 import { createAgentGateway, loadConfiguredAgents } from "./agents.js";
@@ -270,7 +271,11 @@ export function createWorkspaceApp({
       legacy.find((space) => space.key === key) ??
       (await readWorktimeMember(req.authClient, key, integrationConfigured));
     req.workspaceMember = member ?? authorizeMember(members, req.userId, key);
-    if (member?.negotiation_connected === false)
+    next();
+  });
+  registerProcurementRoutes(app, { negotiator, env, fetcher, origin });
+  app.use("/api", (req, res, next) => {
+    if (req.workspaceMember?.negotiation_connected === false)
       throw new AppError(
         409,
         "integration_pending",
@@ -308,16 +313,41 @@ export function createWorkspaceApp({
       ),
     ),
   );
-  app.post("/api/requisitions/:id/decision", async (req, res) =>
-    res.json(
-      await negotiator.decide(
-        req.workspaceMember,
-        req.params.id,
-        decisionSchema.parse(req.body),
-        idempotencySchema.parse(req.get("Idempotency-Key")),
-      ),
-    ),
-  );
+  app.post("/api/requisitions/:id/decision", async (req, res) => {
+    const input = decisionSchema.parse(req.body);
+    const managed = z.uuid().safeParse(req.workspaceMember.key).success;
+    if (managed && input.decision === "renegotiate") {
+      const current = await negotiator.get(req.workspaceMember, req.params.id);
+      // A retry of an already recorded decision must still reach upstream idempotency handling.
+      if (current.status === "AWAITING_HUMAN_REVIEW")
+        await procurementRpc(req.authClient, "successor", {
+          workspace_id: req.workspaceMember.key,
+          previous_id: req.params.id,
+        });
+    }
+    const result = await negotiator.decide(
+      req.workspaceMember,
+      req.params.id,
+      input,
+      idempotencySchema.parse(req.get("Idempotency-Key")),
+    );
+    if (managed && result.new_requisition_id) {
+      try {
+        await procurementRpc(req.authClient, "successor", {
+          workspace_id: req.workspaceMember.key,
+          previous_id: req.params.id,
+          next_id: result.new_requisition_id,
+        });
+      } catch {
+        return res.json({
+          ...result,
+          linkage_warning:
+            "The new negotiation was created; its sourcing event link needs reconciliation.",
+        });
+      }
+    }
+    res.json(result);
+  });
   app.get("/api/requisitions/:id/documents/:kind", async (req, res) => {
     const r = await negotiator.document(
       req.workspaceMember,

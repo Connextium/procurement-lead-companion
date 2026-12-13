@@ -34,6 +34,25 @@ export function createLiveAdapter(): Adapter & {
     `/organizations/${encodeURIComponent(id)}`;
   return {
     sample: false,
+    procurement: (member) => ({
+      read: async () => (await request("/procurement", member)).json(),
+      command: async (command) => {
+        await request("/procurement/commands", member, {
+          method: "POST",
+          body: JSON.stringify(command),
+        });
+      },
+      start: async (id, input) =>
+        (
+          await (
+            await request(
+              `/sourcing-events/${encodeURIComponent(id)}/negotiations`,
+              member,
+              { method: "POST", body: JSON.stringify(input) },
+            )
+          ).json()
+        ).requisition_id,
+    }),
     workspaceActions: {
       createOrganization: (name) => change("/organizations", { name }),
       requestOrganizationAccess: (id) =>

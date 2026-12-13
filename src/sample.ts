@@ -1,3 +1,4 @@
+import { createDemoProcurement } from "./modules/procurement-demo";
 import type {
   Adapter,
   Member,
@@ -116,8 +117,30 @@ export function createSampleAdapter(): Adapter {
   };
   const report = (kind: DocumentKind, r: Requisition) =>
     `SAMPLE ${kind.replaceAll("-", " ").toUpperCase()}\n${r.requisition_id}\n\n${kind === "draft-agreement" ? r.final_terms : kind === "buyer-brief" ? "Buyer review: annual cost USD 96,840 against an illustrative ceiling of USD 97,500. Review service assumptions and payment terms before any commitment." : "Supplier review: check production capacity, freight commitments and contribution assumptions before approval."}\n\nSynthetic sample. No real negotiation, payment or commitment.`;
-  return {
+  let adapter: Adapter;
+  const procurement = createDemoProcurement(
+    members,
+    localStorage,
+    async (m, event, input, supplier) => {
+      const brief = event.lines
+        .map(
+          (l) =>
+            `${l.code} / Rev ${l.revision}: ${l.specification} — ${l.quantity} ${l.unit}`,
+        )
+        .join("\n\n");
+      return (
+        await adapter.create(m, {
+          supplier_org_id: supplier,
+          buyer_mandate: input.buyer_mandate,
+          buyer_opening_ask: `${event.requirements}\n\n${brief}\n\n${input.buyer_opening_ask}`,
+          max_rounds: input.max_rounds,
+        })
+      ).requisition_id;
+    },
+  );
+  adapter = {
     sample: true,
+    procurement,
     agents: async () => [
       {
         id: "negotiation-advisor",
@@ -149,7 +172,26 @@ export function createSampleAdapter(): Adapter {
     }),
     list: async (m) =>
       state.cases.filter((r) => owns(m, r)).map((r) => ({ ...r })),
-    get: async (m, id) => ({ ...find(m, id) }),
+    get: async (m, id) => {
+      const r = find(m, id);
+      if (
+        ["QUEUED_FOR_NEGOTIATION", "NEGOTIATING"].includes(r.status) &&
+        Date.now() - Date.parse(r.updated_at) > 1500
+      ) {
+        r.status = "AWAITING_HUMAN_REVIEW";
+        r.outcome = "PRELIMINARY_AGREEMENT";
+        r.final_terms =
+          "SAMPLE PROPOSAL — review the captured specification, quantity, delivery and commercial assumptions before approval. This simulated result is not an external supplier commitment.";
+        r.rounds_used = 4;
+        r.buyer_brief_url =
+          r.supplier_brief_url =
+          r.draft_agreement_url =
+            "sample";
+        r.updated_at = new Date().toISOString();
+        save();
+      }
+      return { ...r };
+    },
     create: async (m, data) => {
       if (m.scope !== "buyer" || !m.org_id)
         throw Error("Open your Buyer space to create a requisition.");
@@ -157,7 +199,7 @@ export function createSampleAdapter(): Adapter {
         requisition_id: `sample-${crypto.randomUUID().slice(0, 8)}`,
         title: data.part_number
           ? `${data.part_number} · sourcing requisition`
-          : "New sourcing requisition",
+          : "Supplier negotiation",
         buyer_org_id: m.org_id,
         supplier_org_id: data.supplier_org_id,
         status: "AWAITING_SUPPLIER_QUOTE",
@@ -192,6 +234,7 @@ export function createSampleAdapter(): Adapter {
         throw Error("This outcome is not awaiting human review.");
       let result: { status: Status; new_requisition_id?: string };
       if (data.decision === "renegotiate") {
+        procurement.successor(id);
         if (!data.updated_mandate.trim())
           throw Error("Add an updated private mandate.");
         if (state.balance < 10) throw Error("Not enough sample credits.");
@@ -208,6 +251,7 @@ export function createSampleAdapter(): Adapter {
           draft_agreement_url: null,
         };
         state.cases.unshift(next);
+        procurement.successor(id, next.requisition_id);
         r.status = "RENEGOTIATING";
         result = { status: r.status, new_requisition_id: next.requisition_id };
       } else {
@@ -264,4 +308,5 @@ export function createSampleAdapter(): Adapter {
     credits: () => state.balance,
     logout: async () => {},
   };
+  return adapter;
 }
