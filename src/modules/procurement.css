@@ -12,6 +12,9 @@
   margin-bottom: 24px;
   border-left: 3px solid var(--accent, #365b4b);
 }
+.form-two.product-identity-fields {
+  grid-template-columns: clamp(96px, 24%, 160px) minmax(0, 1fr);
+}
 .module-editor fieldset {
   border: 1px solid #dfe5de;
   border-radius: 12px;

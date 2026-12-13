@@ -362,7 +362,7 @@ export default function ProcurementModules({
           {(form === "product" || form === "revision") && (
             <>
               {form === "product" && (
-                <div className="form-two">
+                <div className="form-two product-identity-fields">
                   {input("code", "Product code", 100)}
                   {input("name", "Product name", 160)}
                 </div>
