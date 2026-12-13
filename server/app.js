@@ -206,12 +206,12 @@ export function createWorkspaceApp({
     res.redirect(303, data.url);
   });
   app.get("/api/auth/callback", async (req, res) => {
-    if (typeof req.query.code !== "string")
-      return res.redirect(303, "/?auth=failed");
-    const { error } = await auth(req, res).auth.exchangeCodeForSession(
-      req.query.code,
-    );
-    res.redirect(303, error ? "/?auth=failed" : "/");
+    const failed = "/?auth=failed#/login";
+    const code = req.query.code;
+    if (typeof code !== "string" || !code || (!authConfigured && !authFactory))
+      return res.redirect(303, failed);
+    const { error } = await auth(req, res).auth.exchangeCodeForSession(code);
+    res.redirect(303, error ? failed : "/");
   });
   app.post("/api/auth/logout", async (req, res) => {
     const { error } = await auth(req, res).auth.signOut();

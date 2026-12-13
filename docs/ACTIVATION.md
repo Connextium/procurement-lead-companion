@@ -1,18 +1,27 @@
 # Work Companion activation
 
-No production credentials were supplied or created for this implementation. Set the values below in the Node host's secret/environment settings. Do not put credentials in the frontend, repository, chat or `VITE_*` variables.
+Set production gateway values in the Work Companion project's server environment on Vercel.
+
+## Supabase CLI
+
+The [local Supabase configuration](../supabase/config.toml) lives in the Companion checkout. Link it to [procurement-worktime-auth](https://supabase.com/dashboard/project/ebnhmsolbkazixvxggtm) from the `procurement-lead-companion` directory.
+
+```sh
+supabase link --project-ref ebnhmsolbkazixvxggtm
+```
 
 ## Google email sign-in
 
-The gateway implements Supabase Auth with Google OAuth and a PKCE callback. Configure the chosen Supabase project's Google provider with a Google Cloud OAuth client. Configure the Google consent screen and authorized Google redirect using the Supabase callback URL shown in its provider settings. Add the app's exact callback, `https://YOUR-APP/api/auth/callback`, to Supabase's redirect allowlist.
+The gateway implements Supabase Auth with Google OAuth and a PKCE callback. Create a Web application OAuth client in Google Auth Platform. Add `https://worktime.procurement-lead.ca` as an authorized JavaScript origin and the callback shown in the Supabase Google provider settings as an authorized redirect URI. Save the Google client ID and secret in those provider settings. Add `https://worktime.procurement-lead.ca/api/auth/callback` to the Supabase redirect allowlist.
 
 Set:
 
-| Variable                   | Value                                          |
-| -------------------------- | ---------------------------------------------- |
-| `APP_ORIGIN`               | Exact application HTTPS origin, without a path |
-| `SUPABASE_URL`             | Chosen Auth project's URL                      |
-| `SUPABASE_PUBLISHABLE_KEY` | Its publishable key; not a service-role key    |
+| Variable                   | Production value                           |
+| -------------------------- | ------------------------------------------ |
+| `APP_ORIGIN`               | `https://worktime.procurement-lead.ca`     |
+| `SUPABASE_URL`             | `https://ebnhmsolbkazixvxggtm.supabase.co` |
+| `SUPABASE_PUBLISHABLE_KEY` | The Auth project's publishable key         |
+| `VITE_SAMPLE_MODE`         | `false`                                    |
 
 The Google client secret belongs in Supabase provider settings. A successful Google login establishes identity only; it does not grant organization access. Register the verified Supabase user UUID in the explicit membership map. Do not grant roles by an unverified email suffix or a user-editable organization claim.
 
@@ -53,7 +62,7 @@ This first implementation does not silently choose a paid model. If the model is
 
 ## Hosting and launch verification
 
-Build the live frontend with sample mode disabled, run the Node gateway behind HTTPS, and keep `/api` on the same origin. Select the live hostname before configuring OAuth redirects. The existing showcase domain is not repointed automatically.
+Vercel serves the frontend and the Node gateway under the same HTTPS origin. Redeploy after setting the production variables, then visit the configured `APP_ORIGIN` so the browser sends the sign-in cookie to the OAuth callback.
 
 Validate Google login, logout and re-login; expired and revoked sessions; unauthorized users; separate buyer and supplier access; real result/document reads; explicit review actions and idempotent decision retries. Use an isolated test case and monitor the existing Quick bridge. Keep billing unavailable until the reserved ledger and Stripe work is complete.
 

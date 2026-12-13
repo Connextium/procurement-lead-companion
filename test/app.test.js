@@ -88,6 +88,33 @@ test("Google login starts a PKCE flow with secure HTTP-only cookies and a fixed 
   assert.match(cookies, /SameSite=Lax/);
 });
 
+test("Google callback returns failed attempts to sign-in and completed sessions to the application", async (t) => {
+  const exchanged = [];
+  const { request } = await start(t, {
+    authFactory: () => ({
+      auth: {
+        exchangeCodeForSession: async (code) => {
+          exchanged.push(code);
+          return { error: code === "valid" ? null : new Error("Expired code") };
+        },
+      },
+    }),
+  });
+  for (const [query, destination] of [
+    ["?error=access_denied", "/?auth=failed#/login"],
+    ["?code=", "/?auth=failed#/login"],
+    ["?code=expired", "/?auth=failed#/login"],
+    ["?code=valid", "/"],
+  ]) {
+    const response = await request(`/api/auth/callback${query}`, {
+      redirect: "manual",
+    });
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), destination);
+  }
+  assert.deepEqual(exchanged, ["expired", "valid"]);
+});
+
 test("verified user and explicit workspace membership are both required", async (t) => {
   const { request, calls } = await start(t);
   assert.equal(

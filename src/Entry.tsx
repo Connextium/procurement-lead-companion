@@ -102,7 +102,11 @@ export default function Entry() {
     [liveSession, setLiveSession] = useState<Session>(signedOut);
   const [loading, setLoading] = useState(!demoBuild || !!demoAuth),
     [signingIn, setSigningIn] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(() =>
+      new URLSearchParams(location.search).get("auth") === "failed"
+        ? "Google sign-in could not be completed. Please try again."
+        : "",
+    );
   const [memberKey, setMemberKey] = useState(demoAuth?.memberKey ?? "");
   const session = demoAuth ? demoSession : liveSession;
   const adapter = demoAuth ? demoAdapter : liveAdapter;
@@ -118,6 +122,11 @@ export default function Entry() {
     [session?.user?.id, adapter.sample],
   );
   useEffect(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.get("auth") === "failed") {
+      url.searchParams.delete("auth");
+      history.replaceState(history.state, "", url);
+    }
     const update = () => {
       setRoute(readRoute(location.hash));
       setError("");
@@ -205,7 +214,11 @@ export default function Entry() {
       setDemoSession(null);
     } else {
       await liveAdapter.logout();
-      setLiveSession(signedOut);
+      setLiveSession((previous) => ({
+        ...previous,
+        user: null,
+        memberships: [],
+      }));
     }
     spaceStore.clearMemory();
     setMemberKey("");
@@ -261,6 +274,7 @@ export default function Entry() {
         <Login
           demoBuild={demoBuild}
           googleEnabled={liveSession.google_enabled}
+          checkingSession={loading}
           signedIn={signedIn}
           busy={signingIn}
           onDemo={() => void simulateLogin()}
@@ -431,6 +445,7 @@ function PublicLayout({
 function Login({
   demoBuild,
   googleEnabled,
+  checkingSession,
   signedIn,
   busy,
   onDemo,
@@ -439,6 +454,7 @@ function Login({
 }: {
   demoBuild: boolean;
   googleEnabled: boolean;
+  checkingSession: boolean;
   signedIn: boolean;
   busy: boolean;
   onDemo: () => void;
@@ -489,7 +505,9 @@ function Login({
           <>
             <button
               className="google-button"
-              disabled={busy || (!demoBuild && !googleEnabled)}
+              disabled={
+                busy || (!demoBuild && (checkingSession || !googleEnabled))
+              }
               onClick={
                 demoBuild ? onDemo : () => location.assign("/api/auth/google")
               }
@@ -514,9 +532,11 @@ function Login({
             ) : (
               <>
                 <p className="login-provider-note">
-                  {googleEnabled
-                    ? "Your organization assigns access after sign-in."
-                    : "Google sign-in is awaiting provider configuration."}
+                  {checkingSession
+                    ? "Checking sign-in availability…"
+                    : googleEnabled
+                      ? "Your organization assigns access after sign-in."
+                      : "Google sign-in is currently unavailable."}
                 </p>
                 <div className="login-divider">
                   <span>or explore the preview</span>
@@ -551,10 +571,11 @@ function Login({
             Start your work
           </span>
         </div>
-        <p className="login-footnote">
-          This preview uses synthetic records and does not contact suppliers or
-          collect payments.
-        </p>
+        {demoBuild && (
+          <p className="login-footnote">
+            The demo uses sample procurement records.
+          </p>
+        )}
       </div>
     </section>
   );
