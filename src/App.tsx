@@ -158,6 +158,7 @@ type WorkplaceProps = {
   member: Member;
   onChangeSpace: (key: string) => void;
   onChooseWorkspace: () => void;
+  onOpenSettings?: () => void;
   onSignOut: () => Promise<void>;
   initialState: PrivateSpaceState;
   onSaveState: (state: PrivateSpaceState) => void;
@@ -168,6 +169,7 @@ export default function Workplace({
   member,
   onChangeSpace,
   onChooseWorkspace,
+  onOpenSettings,
   onSignOut,
   initialState,
   onSaveState,
@@ -1540,6 +1542,16 @@ export default function Workplace({
             </span>
           </div>
           <div className="topbar-actions">
+            {onOpenSettings && (
+              <button
+                className="advisor-toggle"
+                onClick={onOpenSettings}
+                aria-label="Open system settings"
+              >
+                <SlidersHorizontal size={16} />
+                <span>Settings</span>
+              </button>
+            )}
             <span className="mode-label">
               <i />
               {sample ? "Demo session" : "Your workplace"}

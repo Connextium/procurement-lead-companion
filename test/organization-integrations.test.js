@@ -38,6 +38,7 @@ function fixture() {
     readHint = true;
   const store = {
     rpc: async (name, args) => {
+      if (name === "worktime_connection_units") return { data: [] };
       assert.equal(name, "worktime_integration_store");
       calls.push(args);
       const id = JSON.stringify([

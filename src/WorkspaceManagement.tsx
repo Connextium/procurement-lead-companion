@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Building2, DoorOpen, Plus, RefreshCw } from "lucide-react";
-import OrganizationIntegrations from "./OrganizationIntegrations";
+import { SystemSettings } from "./OrganizationIntegrations";
 import type {
   IntegrationActions,
   Scope,
@@ -287,9 +287,10 @@ export default function WorkspaceManagement({
         </form>
       )}
       {integrationOrg && (
-        <OrganizationIntegrations
+        <SystemSettings
           key={integrationOrg}
-          organizationId={integrationOrg}
+          organizations={ownedOrganizations}
+          initialOrganization={integrationOrg}
           actions={integrations}
           onRefresh={refresh}
           onClose={() => setIntegrationOrg(null)}
@@ -306,7 +307,7 @@ export default function WorkspaceManagement({
                   className="soft-button"
                   onClick={() => setIntegrationOrg(organization.id)}
                 >
-                  Integrations → Negotiator
+                  System settings
                 </button>
                 <span>
                   Organization code <code>{organization.code}</code>

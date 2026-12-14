@@ -168,64 +168,62 @@ export type Adapter = {
   logout: () => Promise<void>;
 };
 
-export type IntegrationConnection = {
+export type IntegrationUnit = {
   id: string;
-  organization_id: string;
+  kind: "oauth" | "mcp";
   scope: Scope;
   environment: "production" | "staging";
-  api_origin: string;
-  mcp_endpoint: string;
-  token_url: string;
-  client_id: string;
-  has_secret: boolean;
   version: number;
-  state:
-    "configured" | "oauth_verified" | "mcp_verified" | "disabled" | "error";
+  state: "pending" | "configured" | "verified" | "disabled" | "error";
+  is_primary: boolean;
   checked_at: string | null;
-  oauth_verified_at: string | null;
-  mcp_verified_at: string | null;
   error_code: string | null;
+  api_origin?: string;
+  token_url?: string;
+  client_id?: string;
+  has_secret: boolean;
+  name?: string;
+  mcp_endpoint?: string;
+  oauth_id?: string;
   server_info: { name: string; version: string } | null;
   tools: { name: string; read_only: boolean; approved: boolean }[];
 };
 export type IntegrationSettings = {
   organization: { id: string; name: string; code: string };
   available: boolean;
+  registration_available: boolean;
   environment: "production" | "staging";
   active_environment: "production" | "staging";
   allowed_origins: string[];
-  connections: (IntegrationConnection | null)[];
+  units: IntegrationUnit[];
 };
-export type IntegrationSave = {
+export type IntegrationVersion = {
   environment: "production" | "staging";
   version: number;
-  api_origin: string;
-  mcp_endpoint: string;
-  client_id: string;
-  client_secret?: string;
 };
 export type IntegrationActions = {
   read: (
     id: string,
     environment?: "production" | "staging",
   ) => Promise<IntegrationSettings>;
-  save: (
+  registerOAuth: (
     id: string,
     scope: Scope,
-    input: IntegrationSave,
-  ) => Promise<IntegrationConnection>;
-  test: (
+    input: IntegrationVersion & { api_origin: string },
+  ) => Promise<IntegrationUnit>;
+  saveConnector: (
     id: string,
-    scope: Scope,
-    input: {
-      environment: "production" | "staging";
-      version: number;
-      kind: "oauth" | "mcp";
+    input: IntegrationVersion & {
+      scope: Scope;
+      id?: string;
+      name: string;
+      mcp_endpoint: string;
     },
-  ) => Promise<IntegrationConnection>;
-  disable: (
+  ) => Promise<IntegrationUnit>;
+  unitAction: (
     id: string,
-    scope: Scope,
-    input: { environment: "production" | "staging"; version: number },
-  ) => Promise<IntegrationConnection>;
+    unitId: string,
+    action: "test" | "disable" | "enable" | "activate",
+    input: IntegrationVersion,
+  ) => Promise<IntegrationUnit>;
 };
