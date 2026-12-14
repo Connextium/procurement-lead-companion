@@ -2,21 +2,25 @@
 
 Owners select **Settings** in the left navigation. In a workplace, `#/app/settings` opens the page while keeping the workspace navigation. The signed-in `#/settings` page is also available before choosing a workspace, and **Your work → Your organizations → Settings** selects an organization directly. Select an owned organization and environment. The organization's UUID and display code come from the authenticated directory; members cannot read or change owner configuration.
 
-Each organization/environment has four independently managed units:
+The page has two independent sections:
 
-| Unit                         | Credential and scope                                  | Dependency                  |
-| ---------------------------- | ----------------------------------------------------- | --------------------------- |
-| Buyer OAuth2 registration    | Dedicated Buyer client ID/secret; `buyer` scope       | Organization UUID/code      |
-| Buyer MCP connector          | Uses the Buyer OAuth2 registration                    | Verified Buyer OAuth2       |
-| Supplier OAuth2 registration | Dedicated Supplier client ID/secret; `supplier` scope | Same organization UUID/code |
-| Supplier MCP connector       | Uses the Supplier OAuth2 registration                 | Verified Supplier OAuth2    |
+| Section       | List view                                                                          | Configuration actions                                  |
+| ------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| OAuth2 Client | Client ID, scope, token URL, status and credential availability                    | Add, update, delete, test and enable/disable           |
+| MCP Connector | Connector name, endpoint, linked OAuth2 client, scope, status and discovered tools | Add, update, delete, test, activate and enable/disable |
+
+Add and edit forms open within their respective sections. Settings is a React single-page view: mutations update the existing lists without navigation, a document reload or remounting the list components. A successful save closes only its own editor and shows an inline confirmation. Other drafts and the selected organization/environment remain in place. Workspace capabilities update in the background. Failed saves keep non-secret draft fields available for retry; secret entries are cleared after submission. If a write succeeds but the list read fails, the page explains that it was recorded and offers an in-place **Sync lists** action, blocking further mutations until synchronization succeeds.
+
+The page uses the original workplace's heading, surface, button and editor-form classes, Figtree typography and neutral theme variables. Scoped Settings styles provide responsive tables and field grids without overriding other pages.
+
+The OAuth2 form selects a scope and an existing client or automatic registration. The MCP form selects a verified OAuth2 client; its scope comes from that client. Buyer and Supplier are attributes of list entries. The existing backend contract still supports one OAuth2 client and one MCP connector per role/environment, with independent credentials and verification.
 
 Organization identity is registered once in the Negotiator backend. Role registration creates one client per role, each with its own retry receipt. The two clients cannot acquire the opposite role. Both connectors may use the same `/mcp` server URL; their credentials, authorization contexts and lifecycle state remain separate. Workspaces inherit only their own organization's matching role configuration.
 
 ## Deployment order
 
 1. Apply the backend migration `20261214000200_organization_registration.sql` to the Negotiator database. Deploy the backend's trusted registration endpoint and authenticated `/v1/integration/identity` endpoint.
-2. Apply `20261214000100_organization_integrations.sql`, `20261214000200_organization_connection_units.sql`, `20261214000300_connection_unit_crud.sql`, and `20261214000400_oauth_client_names.sql` in order to the **Companion Auth database**.
+2. Apply the existing `20261214000100_organization_integrations.sql`, then `20261214000200_organization_connection_units.sql` and `20261214000300_connection_unit_crud.sql`, to the **Companion Auth database**. These are separate from the Negotiator database.
 3. Configure the gateway settings below, then deploy the UI/gateway. Use isolated organizations to verify both roles before real sourcing work.
 
 | Server setting                              | Purpose                                                                                                                |
@@ -33,9 +37,9 @@ Keep these values server-side without a `VITE_` prefix. Registration does not us
 ## Owner workflow
 
 1. Select the organization and Production or Staging. The panel identifies the active application environment. Use a separate backend origin/database for staging; the backend's one-registration-per-role identity is scoped to its database.
-2. Select an approved API origin under **Buyer OAuth2 registration** and choose **Add Buyer OAuth2 registration**. The gateway sends the authenticated organization ID/code and Buyer scope, then encrypts the issued secret. The UI displays the client ID and fixed token URL. The grant is Client Credentials with HTTP Basic authentication.
+2. In **OAuth2 Client**, choose **Add OAuth2 Client**, select Buyer scope and **Register with Negotiator**, then choose **Register OAuth2 Client**. The gateway sends the authenticated organization ID/code and Buyer scope, then encrypts the issued secret. The UI displays the client ID and fixed token URL. The grant is Client Credentials with HTTP Basic authentication.
 3. Choose **Test OAuth2**. The gateway obtains a Buyer token and checks `/v1/integration/identity`; organization, client ID and scope must all match. A token alone is insufficient proof.
-4. Name and save the **Buyer MCP connector**. Its linked client is read-only and fixed to the Buyer registration. Choose **Test MCP / Discover tools**, then **Activate connector**. Discovery initializes the stateless Streamable HTTP connection and lists tools without invoking business writes. Advisor is allowed only `get_negotiation_result` when its annotations confirm read-only, non-destructive behavior.
+4. In **MCP Connector**, choose **Add MCP Connector**, enter its name/endpoint and select the verified Buyer OAuth2 client. The selected client determines the connector scope. Choose **Test MCP**, then **Activate**. Discovery initializes the stateless Streamable HTTP connection and lists tools without invoking business writes. Advisor is allowed only `get_negotiation_result` when its annotations confirm read-only, non-destructive behavior.
 5. Repeat the two setup units for Supplier. It receives a different client ID/secret and requests Supplier scope only.
 6. Open an authorized workspace. Verified OAuth enables REST procurement actions. A verified, active matching connector also enables the MCP/Advisor tool catalog. Model-provider setup is separate.
 
@@ -43,10 +47,10 @@ A pending registration has a **Retry registration** action. Its receipt is saved
 
 ## Add, update and delete
 
-- **Add OAuth2:** enter a client name for Settings and the linked MCP connector. Automatically register a dedicated client for the selected role, or select **Add existing OAuth2 client** to enter an issued client ID and secret. Manual setup does not require the automatic-registration token. One OAuth2 unit per role/environment is permitted.
-- **Update OAuth2:** edit its approved API origin and client ID, or replace the secret. Leaving the secret blank retains it only for the unchanged client ID. Saving resets OAuth2 verification and the linked connector's discovery/activation; retest both before using MCP.
-- **Delete OAuth2 configuration:** confirm deletion on the Settings page. Companion clears its stored secret and removes the matching MCP configuration. Only redacted audit metadata and private registration receipts are retained, so re-adding can recover the original registered client. Deleted configurations are hidden from settings responses and cannot be re-enabled through stale actions. Upstream OAuth client revocation remains a separate backend operator action; the confirmation explains that distinction.
-- **MCP connectors:** add or update a connector using its matching verified OAuth2 registration. Updating clears previous discovery and activation. Deleting removes only that connector; the role's OAuth2 configuration can be used to add it again.
+- **Add OAuth2:** choose **Add OAuth2 Client**, then select **Use existing client** to enter issued credentials or **Register with Negotiator** to provision a client for the selected scope. Manual setup does not require the automatic-registration token. One OAuth2 unit per role/environment is permitted.
+- **Edit OAuth2 Client:** edit its approved API origin and client ID, or replace the secret. Leaving the secret blank retains it only for the unchanged client ID. Saving resets OAuth2 verification and the linked connector's discovery/activation; retest both before using MCP.
+- **Delete OAuth2 Client:** confirm deletion on the Settings page. Companion clears its stored secret and removes the matching MCP Connector. Only redacted audit metadata and private registration receipts are retained, so re-adding can recover the original registered client. Deleted configurations are hidden from settings responses and cannot be re-enabled through stale actions. Upstream OAuth client revocation remains a separate backend operator action; the confirmation explains that distinction.
+- **MCP Connectors:** add or update a connector using its matching verified OAuth2 registration. Updating clears previous discovery and activation. Deleting removes only that connector; the role's OAuth2 Client can be used to add it again.
 - After deletion, the organization/environment remains managed and cannot fall back to old credentials, even if every visible setup unit was removed. All changes require owner authorization and current versions. The versioned internal RPC implementation is not executable by clients or by the service role directly.
 
 ## Lifecycle and compatibility
