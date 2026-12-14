@@ -1,8 +1,15 @@
 import { AppError, safeId } from "./contracts.js";
-export function createNegotiator({ origin, integrations, fetcher = fetch }) {
+export function createNegotiator({
+  origin,
+  integrations = {},
+  credentials,
+  mcpEndpoint = `${origin}/mcp`,
+  allowedReadTools,
+  fetcher = fetch,
+}) {
   const tokens = new Map();
   async function token(member) {
-    const c = integrations[member.key];
+    const c = credentials ? credentials(member) : integrations[member.key];
     if (!c)
       throw new AppError(
         503,
@@ -97,16 +104,17 @@ export function createNegotiator({ origin, integrations, fetcher = fetch }) {
     );
   }
   // The upstream server is stateless, JSON-enabled Streamable HTTP. Each request needs both Accept media types.
-  async function mcp(member, method, params) {
+  async function mcp(member, method, params, withInfo = false) {
+    let protocol = "2025-03-26";
     const access = await token(member);
     const call = async (method, params) => {
-      const r = await fetcher(`${origin}/mcp`, {
+      const r = await fetcher(mcpEndpoint, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${access}`,
           "Content-Type": "application/json",
           Accept: "application/json, text/event-stream",
-          "MCP-Protocol-Version": "2025-03-26",
+          "MCP-Protocol-Version": protocol,
         },
         body: JSON.stringify({
           jsonrpc: "2.0",
@@ -117,12 +125,14 @@ export function createNegotiator({ origin, integrations, fetcher = fetch }) {
         signal: AbortSignal.timeout(15000),
         redirect: "error",
       });
-      if (!r.ok)
+      if (!r.ok) {
+        if (r.status === 401) tokens.delete(member.key);
         throw new AppError(
           r.status >= 500 ? 502 : r.status,
           "mcp_error",
           "The negotiation tool is unavailable.",
         );
+      }
       const data = await r.json();
       if (data.error || data.result?.isError)
         throw new AppError(
@@ -132,15 +142,22 @@ export function createNegotiator({ origin, integrations, fetcher = fetch }) {
         );
       return data.result;
     };
-    await call("initialize", {
+    const initialization = await call("initialize", {
       protocolVersion: "2025-03-26",
       capabilities: {},
       clientInfo: { name: "procurement-workspace", version: "0.1.0" },
     });
-    return call(method, params);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(initialization.protocolVersion ?? ""))
+      protocol = initialization.protocolVersion;
+    const result = await call(method, params);
+    return withInfo
+      ? { ...result, serverInfo: initialization.serverInfo }
+      : result;
   }
   return {
-    configured: (m) => !!integrations[m.key],
+    configured: (m) => !!(credentials ? credentials(m) : integrations[m.key]),
+    identity: (m) => request(m, "/v1/integration/identity"),
+    probeMcp: (m) => mcp(m, "tools/list", {}, true),
     list: async (m, status) => {
       const data = await request(
         m,
@@ -197,6 +214,27 @@ export function createNegotiator({ origin, integrations, fetcher = fetch }) {
     },
     tools: (m) => mcp(m, "tools/list", {}),
     result: async (m, id) => {
+      if (allowedReadTools) {
+        if (!allowedReadTools.includes("get_negotiation_result"))
+          throw new AppError(
+            403,
+            "tool_not_allowed",
+            "The result tool is not approved for this connection.",
+          );
+        const discovery = await mcp(m, "tools/list", {});
+        const tool = discovery.tools?.find(
+          (tool) => tool.name === "get_negotiation_result",
+        );
+        if (
+          tool?.annotations?.readOnlyHint !== true ||
+          tool.annotations?.destructiveHint === true
+        )
+          throw new AppError(
+            403,
+            "tool_not_read_only",
+            "The result tool is no longer available as a read-only operation.",
+          );
+      }
       const r = await mcp(m, "tools/call", {
         name: "get_negotiation_result",
         arguments: { requisition_id: safeId(id) },

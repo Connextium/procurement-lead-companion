@@ -1,6 +1,12 @@
-import type { Adapter, Member, WorkspaceActions } from "./types";
+import type {
+  Adapter,
+  Member,
+  WorkspaceActions,
+  IntegrationActions,
+} from "./types";
 export function createLiveAdapter(): Adapter & {
   workspaceActions: WorkspaceActions;
+  integrationActions: IntegrationActions;
 } {
   async function request(
     path: string,
@@ -53,6 +59,38 @@ export function createLiveAdapter(): Adapter & {
           ).json()
         ).requisition_id,
     }),
+    integrationActions: {
+      read: async (id, environment) =>
+        (
+          await request(
+            `${organizationPath(id)}/integrations/negotiator${environment ? `?environment=${environment}` : ""}`,
+          )
+        ).json(),
+      save: async (id, role, input) =>
+        (
+          await request(
+            `${organizationPath(id)}/integrations/negotiator/${role}`,
+            undefined,
+            { method: "PUT", body: JSON.stringify(input) },
+          )
+        ).json(),
+      test: async (id, role, input) =>
+        (
+          await request(
+            `${organizationPath(id)}/integrations/negotiator/${role}/test`,
+            undefined,
+            { method: "POST", body: JSON.stringify(input) },
+          )
+        ).json(),
+      disable: async (id, role, input) =>
+        (
+          await request(
+            `${organizationPath(id)}/integrations/negotiator/${role}/disable`,
+            undefined,
+            { method: "POST", body: JSON.stringify(input) },
+          )
+        ).json(),
+    },
     workspaceActions: {
       createOrganization: (name, code) =>
         change("/organizations", { name, code }),

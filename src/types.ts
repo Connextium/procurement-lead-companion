@@ -167,3 +167,65 @@ export type Adapter = {
   credits: () => number | null;
   logout: () => Promise<void>;
 };
+
+export type IntegrationConnection = {
+  id: string;
+  organization_id: string;
+  scope: Scope;
+  environment: "production" | "staging";
+  api_origin: string;
+  mcp_endpoint: string;
+  token_url: string;
+  client_id: string;
+  has_secret: boolean;
+  version: number;
+  state:
+    "configured" | "oauth_verified" | "mcp_verified" | "disabled" | "error";
+  checked_at: string | null;
+  oauth_verified_at: string | null;
+  mcp_verified_at: string | null;
+  error_code: string | null;
+  server_info: { name: string; version: string } | null;
+  tools: { name: string; read_only: boolean; approved: boolean }[];
+};
+export type IntegrationSettings = {
+  organization: { id: string; name: string; code: string };
+  available: boolean;
+  environment: "production" | "staging";
+  active_environment: "production" | "staging";
+  allowed_origins: string[];
+  connections: (IntegrationConnection | null)[];
+};
+export type IntegrationSave = {
+  environment: "production" | "staging";
+  version: number;
+  api_origin: string;
+  mcp_endpoint: string;
+  client_id: string;
+  client_secret?: string;
+};
+export type IntegrationActions = {
+  read: (
+    id: string,
+    environment?: "production" | "staging",
+  ) => Promise<IntegrationSettings>;
+  save: (
+    id: string,
+    scope: Scope,
+    input: IntegrationSave,
+  ) => Promise<IntegrationConnection>;
+  test: (
+    id: string,
+    scope: Scope,
+    input: {
+      environment: "production" | "staging";
+      version: number;
+      kind: "oauth" | "mcp";
+    },
+  ) => Promise<IntegrationConnection>;
+  disable: (
+    id: string,
+    scope: Scope,
+    input: { environment: "production" | "staging"; version: number },
+  ) => Promise<IntegrationConnection>;
+};

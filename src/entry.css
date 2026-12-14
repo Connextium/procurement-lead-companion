@@ -1701,3 +1701,56 @@
     transition: none;
   }
 }
+.organization-integrations {
+  margin: 24px 0;
+}
+.organization-integrations > label {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+}
+.organization-integrations input,
+.organization-integrations select {
+  min-width: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #dce3dd;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+}
+.integration-role-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 24px;
+}
+.integration-role {
+  padding: 20px;
+  border: 1px solid #dce3dd;
+  border-radius: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.integration-role label {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+}
+.integration-role fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.integration-role .workspace-actions {
+  margin: 12px 0;
+}
+.integration-role p {
+  font-size: 13px;
+  line-height: 1.6;
+}
+@media (max-width: 800px) {
+  .integration-role-grid {
+    grid-template-columns: 1fr;
+  }
+}

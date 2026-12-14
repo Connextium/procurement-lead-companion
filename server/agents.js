@@ -211,7 +211,7 @@ export function createAgentGateway({
     transport: a.mcp ? "MCP" : "MCP + API",
     connected: a.mcp
       ? !!(a.mcp.credentials[m.key] && env[a.mcp.credentials[m.key].bearer_env])
-      : (negotiator.configured?.(m) ?? true),
+      : (negotiator.mcpConfigured?.(m) ?? negotiator.configured?.(m) ?? true),
     read_only: true,
   });
   return {
