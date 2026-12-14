@@ -1049,7 +1049,7 @@
   margin-top: 5px;
 }
 .private-space-switch {
-  margin: 0 5px 24px;
+  margin: 0 0 12px;
   padding: 0 1px;
 }
 .private-space-switch > .mini-label {
@@ -1085,13 +1085,6 @@
   border-color: #e2e2e2;
   box-shadow: 0 1px 2px #00000004;
 }
-.private-space-switch > small {
-  display: block;
-  font-size: 11px;
-  color: #858585;
-  line-height: 1.65;
-  margin-top: 10px;
-}
 .active-space-label {
   display: flex;
   align-items: center;
@@ -1124,21 +1117,6 @@
 }
 .work-companion-brand {
   gap: 9px;
-}
-.sidebar .work-companion-brand {
-  margin-bottom: 25px;
-}
-.app .sidebar {
-  min-height: 720px;
-}
-.app .new-conversation {
-  margin-bottom: 14px;
-}
-.app .nav-item {
-  margin-bottom: 5px;
-}
-.app .profile > div:nth-child(2) {
-  font-size: 13px;
 }
 .app .mode-label {
   font-size: 12px;
@@ -1174,9 +1152,6 @@
 }
 .app .advice > p {
   font-size: 14px;
-}
-.app .sidebar .workspace-switch > div:nth-child(2) > small {
-  font-size: 12px;
 }
 .app .composer textarea {
   font-size: 16px;
@@ -1655,17 +1630,6 @@
   }
   .entry-plan-note strong {
     font-size: 14px;
-  }
-  .app .sidebar {
-    min-height: 0;
-    max-height: calc(100dvh - 88px);
-    overflow-y: auto;
-  }
-  .private-space-switch {
-    margin-bottom: 18px;
-  }
-  .private-space-switch > small {
-    font-size: 12px;
   }
   .app .topbar-actions .mode-label {
     display: none;

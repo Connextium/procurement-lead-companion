@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type FormEvent,
@@ -46,6 +47,7 @@ import type {
   IntegrationActions,
   QuoteInput,
   Requisition,
+  Scope,
   Session,
   Status,
 } from "./types";
@@ -58,6 +60,7 @@ import {
   workspaceId,
   readRoute,
   type AppPage,
+  type Workspace,
 } from "./workspaces";
 import type { ChatMessage, PrivateSpaceState } from "./private-space";
 
@@ -87,6 +90,91 @@ const date = (s: string) =>
     new Date(s),
   );
 const title = (r: Requisition) => r.title ?? `Requisition ${r.requisition_id}`;
+function WorkspaceSwitcher({
+  workspace,
+  workspaces,
+  scope,
+  disabled,
+  onChangeSpace,
+}: {
+  workspace: Workspace;
+  workspaces: Workspace[];
+  scope: Scope;
+  disabled: boolean;
+  onChangeSpace: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const optionsId = useId();
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  return (
+    <div
+      className="workspace-switch"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <button
+        className="workspace-switch-trigger"
+        type="button"
+        aria-label={`Choose your workspace, ${workspace.name}`}
+        aria-expanded={open}
+        aria-controls={open ? optionsId : undefined}
+        disabled={disabled}
+        onClick={() => setOpen(!open)}
+        ref={trigger}
+      >
+        <span className="workspace-initial" aria-hidden="true">
+          {workspace.name.slice(0, 1)}
+        </span>
+        <span className="workspace-switch-label">
+          <strong>{workspace.name}</strong>
+          <small>Your workspace</small>
+        </span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          className="workspace-options"
+          id={optionsId}
+          role="group"
+          aria-label="Workspaces"
+        >
+          {workspaces.map((option) => {
+            const current = option.id === workspace.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-current={current ? "true" : undefined}
+                disabled={disabled}
+                onClick={() => {
+                  close();
+                  if (current) return;
+                  const space =
+                    option.spaces.find((item) => item.scope === scope) ??
+                    option.spaces[0];
+                  if (space) onChangeSpace(space.key);
+                }}
+              >
+                <span>{option.name}</span>
+                {current && <Check size={14} aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 function Badge({ status }: { status: Status }) {
   return (
     <span className={`status status-${status.toLowerCase()}`}>
@@ -246,6 +334,7 @@ export default function Workplace({
   const epoch = useRef(0),
     decisionKey = useRef(initialState.decisionKey ?? crypto.randomUUID()),
     chatEnd = useRef<HTMLDivElement>(null),
+    mobileNavButton = useRef<HTMLButtonElement>(null),
     toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const agent = agents.find((a) => a.id === agentId) ?? agents[0];
   const notify = (text: string) => {
@@ -1425,99 +1514,91 @@ export default function Workplace({
       <a className="skip-link" href="#workspace-main">
         Skip to workspace
       </a>
-      <aside className="sidebar">
-        <Brand />
-        <div className="workspace-switch">
-          <div className="workspace-initial">{member.name.slice(0, 1)}</div>
-          <div>
-            <span>{workspace.name}</span>
-            <small>Your workspace</small>
+      <aside className="sidebar" id="workplace-sidebar">
+        <div className="sidebar-content">
+          <div className="sidebar-heading">
+            <Brand />
+            <button
+              className="icon-button sidebar-dismiss"
+              type="button"
+              aria-label="Close navigation"
+              onClick={() => {
+                setMobileNav(false);
+                mobileNavButton.current?.focus();
+              }}
+            >
+              <X size={16} />
+            </button>
           </div>
-          <ChevronDown size={13} />
-          <label className="sr-only" htmlFor="workspace-select">
-            Choose your workspace
-          </label>
-          <select
-            id="workspace-select"
-            value={workspace.id}
+          <WorkspaceSwitcher
+            workspace={workspace}
+            workspaces={workspaces}
+            scope={member.scope}
             disabled={busy}
-            onChange={(event) => {
-              const next = workspaces.find((w) => w.id === event.target.value);
-              const space =
-                next?.spaces.find((m) => m.scope === member.scope) ??
-                next?.spaces[0];
-              if (space) onChangeSpace(space.key);
-            }}
-          >
-            {workspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="private-space-switch">
-          <span className="mini-label">
-            <ShieldCheck size={12} />
-            Your perspective
-          </span>
-          <div role="group" aria-label="Private workspace spaces">
-            {workspace.spaces.map((space) => (
-              <button
-                key={space.key}
-                aria-pressed={member.key === space.key}
-                disabled={busy}
-                onClick={() => onChangeSpace(space.key)}
-              >
-                {space.scope === "buyer" ? "Buyer" : "Supplier"}
-              </button>
-            ))}
+            onChangeSpace={onChangeSpace}
+          />
+          <div className="private-space-switch">
+            <span className="mini-label">
+              <ShieldCheck size={12} />
+              Your perspective
+            </span>
+            <div role="group" aria-label="Private workspace spaces">
+              {workspace.spaces.map((space) => (
+                <button
+                  key={space.key}
+                  aria-pressed={member.key === space.key}
+                  disabled={busy}
+                  onClick={() => onChangeSpace(space.key)}
+                >
+                  {space.scope === "buyer" ? "Buyer" : "Supplier"}
+                </button>
+              ))}
+            </div>
           </div>
-          <small>Conversations, briefs and drafts, ready when you are.</small>
+          {connected && (
+            <button className="new-conversation" onClick={() => go("chat")}>
+              <Plus size={16} />
+              Open conversation
+            </button>
+          )}
+          <nav aria-label="Main navigation">
+            {navItems
+              .filter(
+                (item) =>
+                  connected ||
+                  [
+                    "home",
+                    "sourcing",
+                    "products",
+                    "relationships",
+                    "settings",
+                  ].includes(item.id),
+              )
+              .map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  className={`nav-item ${page === id ? "active" : ""}`}
+                  aria-current={page === id ? "page" : undefined}
+                  onClick={() => {
+                    if (id === "sourcing") setSelected(null);
+                    go(id);
+                  }}
+                >
+                  <Icon size={17} />
+                  <span>
+                    {id === "relationships"
+                      ? member.scope === "buyer"
+                        ? "Suppliers"
+                        : "Customers"
+                      : label}
+                  </span>
+                  {id === "sourcing" && ready.length > 0 && (
+                    <small>{ready.length}</small>
+                  )}
+                </button>
+              ))}
+          </nav>
         </div>
-        {connected && (
-          <button className="new-conversation" onClick={() => go("chat")}>
-            <Plus size={16} />
-            Open conversation
-          </button>
-        )}
-        <nav aria-label="Main navigation">
-          {navItems
-            .filter(
-              (item) =>
-                connected ||
-                [
-                  "home",
-                  "sourcing",
-                  "products",
-                  "relationships",
-                  "settings",
-                ].includes(item.id),
-            )
-            .map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                className={`nav-item ${page === id ? "active" : ""}`}
-                aria-current={page === id ? "page" : undefined}
-                onClick={() => {
-                  if (id === "sourcing") setSelected(null);
-                  go(id);
-                }}
-              >
-                <Icon size={17} />
-                <span>
-                  {id === "relationships"
-                    ? member.scope === "buyer"
-                      ? "Suppliers"
-                      : "Customers"
-                    : label}
-                </span>
-                {id === "sourcing" && ready.length > 0 && (
-                  <small>{ready.length}</small>
-                )}
-              </button>
-            ))}
-        </nav>
         <div className="sidebar-bottom">
           {connected && (
             <button
@@ -1538,7 +1619,7 @@ export default function Workplace({
             <div className="profile-avatar">
               {session.user?.name.slice(0, 1) ?? "U"}
             </div>
-            <div>
+            <div className="profile-details">
               {session.user?.name}
               <small>{sample ? "Demo session" : "Your account"}</small>
             </div>
@@ -1552,7 +1633,10 @@ export default function Workplace({
             <button
               className="icon-button mobile-menu"
               aria-label="Toggle navigation"
-              onClick={() => setMobileNav(!mobileNav)}
+              aria-expanded={mobileNav}
+              aria-controls="workplace-sidebar"
+              ref={mobileNavButton}
+              onClick={() => setMobileNav((visible) => !visible)}
             >
               <Menu size={18} />
             </button>

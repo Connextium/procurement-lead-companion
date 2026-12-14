@@ -93,14 +93,46 @@ p {
 .sidebar {
   position: sticky;
   top: 22px;
-  height: calc(100vh - 44px);
+  height: calc(100dvh - 44px);
   display: flex;
   flex-direction: column;
   background: linear-gradient(180deg, #fdfdfd 0, #fff 45%);
   border: 1px solid #e5e5e5;
   border-radius: 23px;
-  padding: 21px 12px 12px;
+  padding: 15px 8px 10px;
   box-shadow: 0 2px 4px #00000002;
+}
+.sidebar-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  padding: 4px 4px 6px;
+}
+.sidebar-content > * {
+  flex-shrink: 0;
+}
+.sidebar-content button:focus-visible {
+  outline-offset: -2px;
+}
+.sidebar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.sidebar-heading .brand {
+  min-width: 0;
+  padding-inline: 4px;
+}
+.sidebar-heading .brand-mark {
+  flex-shrink: 0;
+}
+.sidebar .sidebar-dismiss {
+  display: none;
 }
 .brand {
   display: flex;
@@ -134,34 +166,34 @@ p {
   letter-spacing: 0;
 }
 .workspace-switch {
-  position: relative;
+  margin: 14px 0 12px;
+}
+.workspace-switch-trigger {
   display: flex;
-  gap: 9px;
+  width: 100%;
+  gap: 8px;
   align-items: center;
-  margin: 28px 6px 19px;
-  padding: 11px 8px;
+  text-align: left;
+  padding: 8px;
   border: 1px solid #ebebeb;
   background: #fafafa;
   border-radius: 10px;
-  overflow: hidden;
 }
-.workspace-switch > div:nth-child(2) {
+.workspace-switch-label {
+  flex: 1;
   min-width: 0;
+  font-size: 0.83rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
-.workspace-switch span {
-  display: block;
-  font-size: 0.76rem;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 123px;
+.workspace-switch-label strong {
+  font-weight: 600;
 }
-.workspace-switch small {
+.workspace-switch-label small {
   display: block;
-  color: #999;
-  font-size: 0.65rem;
-  margin-top: 4px;
+  color: #727272;
+  font-size: 0.71rem;
+  margin-top: 3px;
 }
 .workspace-initial {
   height: 28px;
@@ -173,17 +205,46 @@ p {
   font-size: 0.8rem;
   flex-shrink: 0;
 }
-.workspace-switch > svg {
-  margin-left: auto;
-  color: #999;
-  flex-shrink: 0;
+.workspace-switch-trigger > svg {
+  color: #727272;
 }
-.workspace-switch select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
+.workspace-switch-trigger[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.workspace-options {
+  display: grid;
+  gap: 2px;
+  max-height: min(40dvh, 16rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  margin-top: 5px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.workspace-options button {
+  display: flex;
   width: 100%;
+  min-width: 0;
+  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 0.83rem;
+  line-height: 1.35;
+}
+.workspace-options button span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace-options button:hover,
+.workspace-options button[aria-current="true"] {
+  background: #f0f0f0;
 }
 .new-conversation {
   display: flex;
@@ -194,7 +255,7 @@ p {
   border: 1px solid #dfdfdf;
   border-radius: 8px;
   padding: 10px;
-  margin: 0 5px 24px;
+  margin: 0 0 12px;
   box-shadow: 0 2px 3px #00000002;
 }
 .new-conversation span {
@@ -204,7 +265,7 @@ p {
 }
 .sidebar nav {
   display: grid;
-  gap: 5px;
+  gap: 3px;
 }
 .nav-item {
   border: 0;
@@ -242,12 +303,12 @@ p {
   margin-left: auto;
 }
 .sidebar-bottom {
-  margin-top: auto;
+  flex-shrink: 0;
 }
 .sidebar-rule {
   height: 1px;
   background: #efefef;
-  margin: 16px 7px;
+  margin: 7px 6px;
 }
 .credit-chip {
   font-size: 0.7rem;
@@ -278,10 +339,14 @@ p {
   font-size: 0.8rem;
   flex-shrink: 0;
 }
+.profile-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .profile small {
   display: block;
   font-size: 0.65rem;
-  color: #aaa;
+  color: #727272;
   margin-top: 5px;
 }
 .profile > svg {
@@ -1849,7 +1914,7 @@ p {
   .sidebar,
   .advisor {
     top: 25px;
-    height: calc(100vh - 50px);
+    height: calc(100dvh - 50px);
   }
 }
 @media (max-width: 1280px) {
@@ -1885,7 +1950,7 @@ p {
   }
   .sidebar {
     top: 18px;
-    height: calc(100vh - 36px);
+    height: calc(100dvh - 36px);
   }
   .advisor-intro {
     padding: 18px 0;
@@ -1913,9 +1978,6 @@ p {
   }
   .new-conversation span {
     display: none;
-  }
-  .workspace-switch span {
-    max-width: 106px;
   }
   .case-name strong {
     font-size: 0.84rem;
@@ -2002,8 +2064,8 @@ p {
   }
   .sidebar {
     top: 14px;
-    height: calc(100vh - 28px);
-    padding: 17px 8px 12px;
+    height: calc(100dvh - 28px);
+    padding: 12px 6px 9px;
     border-radius: 18px;
   }
   .brand {
@@ -2019,17 +2081,9 @@ p {
   .brand span {
     font-size: 0.59rem;
   }
-  .workspace-switch {
-    margin: 25px 4px 17px;
-    padding: 9px 6px;
+  .workspace-switch-trigger {
+    padding: 8px 6px;
     gap: 6px;
-  }
-  .workspace-switch span {
-    max-width: 86px;
-    font-size: 0.66rem;
-  }
-  .workspace-switch small {
-    font-size: 0.59rem;
   }
   .workspace-initial {
     width: 25px;
@@ -2210,6 +2264,9 @@ p {
   .mobile-nav-open .sidebar {
     display: flex;
   }
+  .sidebar .sidebar-dismiss {
+    display: grid;
+  }
   .mobile-menu {
     display: grid;
   }
@@ -2225,13 +2282,6 @@ p {
   }
   .nav-item {
     font-size: 0.9rem;
-  }
-  .workspace-switch span {
-    max-width: 128px;
-    font-size: 0.78rem;
-  }
-  .workspace-switch small {
-    font-size: 0.67rem;
   }
   .new-conversation {
     font-size: 0.8rem;
