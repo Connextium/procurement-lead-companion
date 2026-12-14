@@ -110,6 +110,17 @@ function fixture(units = [oauth("buyer"), connector("buyer")]) {
         id: old?.id ?? `${scope}-oauth`,
         version: (old?.version ?? 0) + 1,
         client_id: input.client_id,
+        client_name: input.client_name,
+      };
+      state.units = [...state.units.filter((u) => u.id !== unit.id), unit];
+      return structuredClone(unit);
+    },
+    async registerOAuth(org, scope, input) {
+      calls.push(["registerOAuth", org, scope, input]);
+      const unit = {
+        ...oauth(scope),
+        state: "configured",
+        client_name: input.client_name,
       };
       state.units = [...state.units.filter((u) => u.id !== unit.id), unit];
       return structuredClone(unit);
@@ -269,6 +280,7 @@ test("Settings updates its SPA lists and forms without navigation or list remoun
         );
         await click(button(section(host, "oauth"), "Add OAuth2 Client"));
         const add = form(host, "Add OAuth2 Client");
+        await fill(field(add, "Client name"), "  Supplier onboarding  ");
         await fill(field(add, "Client ID"), "supplier-new");
         await fill(field(add, "Client secret"), "new-secret");
         const read = f.deferRead();
@@ -285,16 +297,24 @@ test("Settings updates its SPA lists and forms without navigation or list remoun
           "Unsubmitted MCP draft",
         );
         assert.ok(oauthTable.textContent.includes("supplier-new"));
+        assert.ok(oauthTable.textContent.includes("Supplier onboarding"));
+        assert.equal(
+          f.calls.find(([method]) => method === "saveOAuth")[3].client_name,
+          "Supplier onboarding",
+        );
         assert.equal(sessionRefreshes, 1);
         // The pending session refresh must not block the saved form closing.
-        await click(button(host, "Edit supplier-new"));
+        await click(button(host, "Edit Supplier onboarding"));
         const edit = form(host, "Edit OAuth2 Client");
+        assert.equal(field(edit, "Client name").value, "Supplier onboarding");
+        await fill(field(edit, "Client name"), "Supplier operations");
         await fill(field(edit, "Client ID"), "supplier-edited");
         await fill(field(edit, "Replace client secret"), "replacement");
         await submit(edit);
         assert.equal(form(host, "Edit OAuth2 Client"), null);
         assert.ok(oauthTable.textContent.includes("supplier-edited"));
-        await click(button(host, "Delete supplier-edited"));
+        assert.ok(oauthTable.textContent.includes("Supplier operations"));
+        await click(button(host, "Delete Supplier operations"));
         await click(
           button(
             host.querySelector(".settings-delete-confirm"),
@@ -317,9 +337,50 @@ test("Settings updates its SPA lists and forms without navigation or list remoun
     },
   );
   await t.test(
+    "automatic registration requires and sends the client name",
+    async () => {
+      const f = fixture(),
+        view = await mount(f);
+      try {
+        const { host } = view;
+        const catalog = section(host, "oauth");
+        await click(button(catalog, "Add OAuth2 Client"));
+        const add = form(host, "Add OAuth2 Client");
+        await fill(field(add, "Setup method"), "register");
+        await fill(field(add, "Client name"), "  ");
+        assert.equal(button(add, "Register OAuth2 Client").disabled, true);
+        await submit(add);
+        assert.ok(!f.calls.some(([method]) => method === "registerOAuth"));
+        await fill(field(add, "Client name"), "  Supplier registration  ");
+        await submit(add);
+        assert.equal(form(host, "Add OAuth2 Client"), null);
+        assert.deepEqual(
+          f.calls.find(([method]) => method === "registerOAuth"),
+          [
+            "registerOAuth",
+            "org-a",
+            "supplier",
+            {
+              environment: "production",
+              version: 0,
+              api_origin: "https://api.example.com",
+              client_name: "Supplier registration",
+            },
+          ],
+        );
+        assert.ok(catalog.textContent.includes("Supplier registration"));
+      } finally {
+        await view.close();
+      }
+    },
+  );
+  await t.test(
     "MCP Connector add/edit/delete preserves an unrelated OAuth2 Client draft",
     async () => {
-      const f = fixture([oauth("buyer"), oauth("supplier")]),
+      const f = fixture([
+          oauth("buyer"),
+          { ...oauth("supplier"), client_name: "Supplier desk" },
+        ]),
         view = await mount(f);
       try {
         const { host } = view;
@@ -334,6 +395,7 @@ test("Settings updates its SPA lists and forms without navigation or list remoun
         await submit(add);
         assert.equal(form(host, "Add MCP Connector"), null);
         assert.ok(table.textContent.includes("Supplier service"));
+        assert.ok(table.textContent.includes("Supplier desk"));
         assert.ok(table.textContent.includes("supplier-client"));
         await click(button(host, "Edit Supplier service"));
         const edit = form(host, "Edit MCP Connector");
@@ -365,6 +427,7 @@ test("Settings updates its SPA lists and forms without navigation or list remoun
         const { host } = view;
         await click(button(section(host, "oauth"), "Add OAuth2 Client"));
         const add = form(host, "Add OAuth2 Client");
+        await fill(field(add, "Client name"), "Supplier retry");
         await fill(field(add, "Client ID"), "supplier-retry");
         await fill(field(add, "Client secret"), "secret");
         f.rejectSave();
@@ -375,6 +438,7 @@ test("Settings updates its SPA lists and forms without navigation or list remoun
             .textContent.includes("Client was rejected"),
         );
         assert.equal(form(host, "Add OAuth2 Client"), add);
+        assert.equal(field(add, "Client name").value, "Supplier retry");
         assert.equal(field(add, "Client ID").value, "supplier-retry");
         assert.equal(field(add, "Client secret").value, "");
         await fill(field(add, "Client secret"), "retry-secret");
@@ -398,6 +462,7 @@ test("Settings updates its SPA lists and forms without navigation or list remoun
           table = section(host, "oauth").querySelector("table");
         await click(button(section(host, "oauth"), "Add OAuth2 Client"));
         const add = form(host, "Add OAuth2 Client");
+        await fill(field(add, "Client name"), "Supplier saved");
         await fill(field(add, "Client ID"), "supplier-saved");
         await fill(field(add, "Client secret"), "secret");
         f.rejectRead();

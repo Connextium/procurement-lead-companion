@@ -390,7 +390,7 @@ function UnitActions({
     );
   const identifier =
     unit.kind === "oauth"
-      ? (unit.client_id ?? `${roleName(unit.scope)} client`)
+      ? (unit.client_name ?? unit.client_id ?? `${roleName(unit.scope)} client`)
       : (unit.name ?? "MCP Connector");
   return (
     <div className="configuration-actions">
@@ -536,7 +536,7 @@ function OAuthConfigurations(props: CatalogProps) {
           <caption className="sr-only">OAuth2 Client list</caption>
           <thead>
             <tr>
-              <th scope="col">Client ID</th>
+              <th scope="col">Client</th>
               <th scope="col">Scope</th>
               <th scope="col">Token URL</th>
               <th scope="col">Status</th>
@@ -548,6 +548,11 @@ function OAuthConfigurations(props: CatalogProps) {
               clients.map((unit) => (
                 <tr key={unit.id}>
                   <td>
+                    {unit.client_name && (
+                      <div>
+                        <strong>{unit.client_name}</strong>
+                      </div>
+                    )}
                     <code>{unit.client_id ?? "Registration pending"}</code>
                     <small>
                       {unit.has_secret ? "Secret stored" : "Credential pending"}
@@ -629,23 +634,30 @@ function OAuthEditor({
   const [origin, setOrigin] = useState(
     unit?.api_origin ?? data.allowed_origins[0] ?? "",
   );
+  const [clientName, setClientName] = useState(unit?.client_name ?? "");
   const [clientId, setClientId] = useState(unit?.client_id ?? "");
   const [secret, setSecret] = useState("");
   const [mode, setMode] = useState<"existing" | "register">(
     unit?.state === "pending" ? "register" : "existing",
   );
+  const registrationName = mode === "register" ? unit?.client_name : undefined;
+  const submittedName = (registrationName ?? clientName).trim();
+  const canSubmit =
+    !!submittedName && (mode !== "register" || data.registration_available);
   return (
     <form
       className="configuration-editor editor-form"
       aria-label={unit ? "Edit OAuth2 Client" : "Add OAuth2 Client"}
       onSubmit={(e) => {
         e.preventDefault();
+        if (!canSubmit) return;
         const entered = secret;
         setSecret("");
         const base = {
           environment: data.environment,
           version: unit?.version ?? 0,
           api_origin: origin,
+          client_name: submittedName,
         };
         void change(
           () =>
@@ -666,6 +678,16 @@ function OAuthEditor({
       <h3>{unit ? "Edit OAuth2 Client" : "Add OAuth2 Client"}</h3>
       <fieldset disabled={busy || !data.available}>
         <div className="configuration-form-grid">
+          <label>
+            Client name
+            <input
+              required
+              maxLength={100}
+              readOnly={registrationName !== undefined}
+              value={registrationName ?? clientName}
+              onChange={(e) => setClientName(e.target.value)}
+            />
+          </label>
           <label>
             Scope
             <select
@@ -762,7 +784,7 @@ function OAuthEditor({
           <button
             className="primary-button"
             type="submit"
-            disabled={mode === "register" && !data.registration_available}
+            disabled={!canSubmit}
           >
             {mode === "register"
               ? unit
@@ -871,6 +893,11 @@ function McpConfigurations(props: CatalogProps) {
                       {unit.mcp_endpoint}
                     </td>
                     <td>
+                      {oauth?.client_name && (
+                        <div>
+                          <strong>{oauth.client_name}</strong>
+                        </div>
+                      )}
                       <code>{oauth?.client_id ?? "Client unavailable"}</code>
                     </td>
                     <td>{unit.scope}</td>
@@ -1013,7 +1040,7 @@ function McpEditor({
               )}
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.client_id} ({c.scope})
+                  {c.client_name ?? c.client_id} ({c.scope})
                 </option>
               ))}
             </select>
