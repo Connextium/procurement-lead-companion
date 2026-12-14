@@ -1,0 +1,470 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+import { createWorkspaceApp } from "../server/app.js";
+import { createOrganizationIntegrations } from "../server/organization-connections.js";
+
+const owner = "60000000-0000-4000-8000-000000000001";
+const stranger = "60000000-0000-4000-8000-000000000002";
+const env = {
+  APP_ORIGIN: "https://companion.example.com",
+  INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(32, 8).toString("base64"),
+  NEGOTIATOR_ALLOWED_ORIGINS_JSON: '["https://api.example.com"]',
+  NEGOTIATOR_REGISTRATION_TOKEN: "test-registration-token-at-least-32-bytes",
+};
+const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+
+test("role setup units enforce database permissions, retry recovery and isolated OAuth/MCP runtime", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth;
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+    create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+    grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
+  for (const file of [
+    "20261212000100_worktime_workspaces.sql",
+    "20261213000100_procurement_modules.sql",
+    "20261213000200_organization_codes.sql",
+    "20261214000100_organization_integrations.sql",
+    "20261214000200_organization_connection_units.sql",
+  ])
+    await db.exec(
+      await readFile(
+        new URL(`../supabase/migrations/${file}`, import.meta.url),
+        "utf8",
+      ),
+    );
+  await db.query(
+    "insert into auth.users(id,email,email_confirmed_at) values($1,'owner@test.example',now()),($2,'other@test.example',now())",
+    [owner, stranger],
+  );
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)", [
+    owner,
+  ]);
+  const {
+    rows: [{ id: org }],
+  } = await db.query(
+    "select public.worktime_create_organization('Acme','ACME-UNIT') as id",
+  );
+  const {
+    rows: [{ id: other }],
+  } = await db.query(
+    "select public.worktime_create_organization('Other','OTHER-UNIT') as id",
+  );
+  const execute = async (name, args) => {
+    if (name === "worktime_connection_units") {
+      const {
+        rows: [{ data }],
+      } = await db.query(
+        "select public.worktime_connection_units($1,$2,$3,$4,$5,$6::jsonb) as data",
+        [
+          args.target_organization,
+          args.deployment_environment,
+          args.operation,
+          args.actor_id,
+          args.unit_id,
+          JSON.stringify(args.payload),
+        ],
+      );
+      return data;
+    }
+    assert.equal(name, "worktime_integration_store");
+    return null;
+  };
+  const service = {
+    rpc: async (name, args) => {
+      try {
+        return { data: await execute(name, args) };
+      } catch (e) {
+        return { error: { code: e.code, message: e.message } };
+      }
+    },
+  };
+  const calls = [],
+    registrations = new Map();
+  let loseRegistrationResponse = true,
+    wrongIdentity = false,
+    failMcp = false;
+  let duringDiscovery;
+  const fetcher = async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith("/v1/organizations/register")) {
+      assert.equal(
+        options.headers.Authorization,
+        `Bearer ${env.NEGOTIATOR_REGISTRATION_TOKEN}`,
+      );
+      const body = JSON.parse(options.body);
+      const key = `${body.org_id}:${body.scope}:${body.request_id}`;
+      if (!registrations.has(key))
+        registrations.set(key, {
+          org_id: body.org_id,
+          org_code: body.org_code,
+          scope: body.scope,
+          client_id: `client-${body.scope}`,
+          client_secret: `private-secret-for-${body.scope}-at-least-twenty`,
+        });
+      if (loseRegistrationResponse) {
+        loseRegistrationResponse = false;
+        throw Error("Lost response after backend commit");
+      }
+      return Response.json(registrations.get(key));
+    }
+    if (url.endsWith("/oauth2/token")) {
+      const scope = new URLSearchParams(options.body).get("scope");
+      const credential = Buffer.from(
+        options.headers.Authorization.slice(6),
+        "base64",
+      ).toString();
+      assert.equal(
+        credential,
+        `client-${scope}:private-secret-for-${scope}-at-least-twenty`,
+      );
+      return Response.json({
+        access_token: `token-${scope}`,
+        scope,
+        expires_in: 3600,
+      });
+    }
+    const scope = options.headers.Authorization.endsWith("supplier")
+      ? "supplier"
+      : "buyer";
+    if (url.endsWith("/v1/integration/identity"))
+      return Response.json({
+        org_id: wrongIdentity ? other : org,
+        scope,
+        client_id: `client-${scope}`,
+      });
+    if (url.endsWith("/mcp")) {
+      if (failMcp) return new Response(null, { status: 401 });
+      const input = JSON.parse(options.body);
+      if (input.method === "tools/list" && duringDiscovery) {
+        const change = duringDiscovery;
+        duringDiscovery = null;
+        await change();
+      }
+      const result =
+        input.method === "initialize"
+          ? {
+              protocolVersion: "2025-03-26",
+              serverInfo: { name: "negotiation-api", version: "1.0.0" },
+            }
+          : input.method === "tools/list"
+            ? {
+                tools: [
+                  {
+                    name: "get_negotiation_result",
+                    annotations: { readOnlyHint: true },
+                  },
+                  {
+                    name: "submit_decision",
+                    annotations: { destructiveHint: true },
+                  },
+                ],
+              }
+            : {
+                structuredContent: {
+                  requisition_id: "req-test",
+                  buyer_org_id: org,
+                  supplier_org_id: org,
+                  status: "AWAITING_HUMAN_REVIEW",
+                },
+              };
+      return Response.json({ jsonrpc: "2.0", id: input.id, result });
+    }
+    assert.equal(new URL(url).pathname, "/v1/requisitions");
+    return Response.json({ requisitions: [] });
+  };
+  const legacy = {
+    configured: () => true,
+    list: async () => ({ legacy: true }),
+  };
+  const options = { env, fetcher, lookup, serviceClient: service, legacy };
+  const integration = createOrganizationIntegrations(options);
+  const app = createWorkspaceApp({
+    env,
+    fetcher,
+    integrationStore: service,
+    integrationLookup: lookup,
+    serveStatic: false,
+    authFactory: (req) => ({
+      auth: {
+        getUser: async () => ({
+          data: {
+            user: req.get("Cookie")
+              ? { id: req.get("Cookie") === "owner" ? owner : stranger }
+              : null,
+          },
+        }),
+      },
+      rpc: async (name, args) => {
+        assert.equal(name, "worktime_integration_owner");
+        try {
+          const data = await db.transaction(async (tx) => {
+            await tx.exec("set local role authenticated");
+            await tx.query(
+              "select set_config('request.jwt.claim.sub',$1,true)",
+              [req.get("Cookie") === "owner" ? owner : stranger],
+            );
+            const {
+              rows: [{ data }],
+            } = await tx.query(
+              "select public.worktime_integration_owner($1) as data",
+              [args.target_organization],
+            );
+            return data;
+          });
+          return { data };
+        } catch (e) {
+          return { error: { code: e.code, message: e.message } };
+        }
+      },
+    }),
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
+  );
+  const route = `/api/organizations/${org}/integrations/negotiator`;
+  const request = async (
+    suffix = "",
+    body,
+    method = "POST",
+    cookie = "owner",
+  ) =>
+    fetch(`http://127.0.0.1:${server.address().port}${route}${suffix}`, {
+      method,
+      headers: {
+        Origin: env.APP_ORIGIN,
+        Cookie: cookie,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  const read = async () => {
+    const response = await request("", null, "GET");
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const action = async (unit, operation, expected = 200) => {
+    const response = await request(`/units/${unit.id}/${operation}`, {
+      version: unit.version,
+      environment: "production",
+    });
+    assert.equal(
+      response.status,
+      expected,
+      JSON.stringify(await response.clone().json()),
+    );
+    return response.json();
+  };
+  assert.equal((await request("", null, "GET", "")).status, 401);
+  assert.equal((await request("", null, "GET", "stranger")).status, 404);
+  assert.equal((await read()).units.length, 0);
+  const body = {
+    environment: "production",
+    version: 0,
+    api_origin: "https://api.example.com",
+  };
+  assert.equal((await request("/oauth/buyer/register", body)).status, 502);
+  let units = (await read()).units;
+  assert.equal(units[0].state, "pending");
+  assert.equal(units[0].request_id, undefined);
+  const retry = await request("/oauth/buyer/register", body);
+  assert.equal(retry.status, 200);
+  let buyer = await retry.json();
+  assert.equal(buyer.has_secret, true);
+  assert.equal(buyer.sealed_secret, undefined);
+  assert.ok(!JSON.stringify(buyer).includes("private-secret"));
+  assert.equal(registrations.size, 1);
+  let supplier = await (await request("/oauth/supplier/register", body)).json();
+  assert.notEqual(buyer.client_id, supplier.client_id);
+  assert.equal(registrations.size, 2);
+  assert.equal(
+    (
+      await request("/oauth/buyer/register", {
+        ...body,
+        api_origin: "https://127.0.0.1",
+      })
+    ).status,
+    400,
+  );
+  wrongIdentity = true;
+  buyer = await action(buyer, "test");
+  assert.equal(buyer.state, "error");
+  assert.equal(buyer.error_code, "organization_mismatch");
+  wrongIdentity = false;
+  buyer = await action(buyer, "test");
+  supplier = await action(supplier, "test");
+  assert.equal(buyer.state, "verified");
+  assert.equal(supplier.state, "verified");
+  const connectors = {};
+  for (const scope of ["buyer", "supplier"]) {
+    let response = await request(
+      "/connectors",
+      {
+        environment: "production",
+        version: 0,
+        scope,
+        name: `${scope} MCP`,
+        mcp_endpoint: "https://api.example.com/mcp",
+      },
+      "PUT",
+    );
+    assert.equal(response.status, 200);
+    let connector = await response.json();
+    assert.equal(
+      connector.oauth_id,
+      scope === "buyer" ? buyer.id : supplier.id,
+    );
+    response = await request(
+      "/connectors",
+      {
+        environment: "production",
+        version: 0,
+        scope,
+        name: "Duplicate",
+        mcp_endpoint: "https://api.example.com/mcp",
+      },
+      "PUT",
+    );
+    assert.equal(response.status, 409);
+    connector = await action(connector, "test");
+    assert.deepEqual(
+      connector.tools.filter((t) => t.approved).map((t) => t.name),
+      ["get_negotiation_result"],
+    );
+    connectors[scope] = await action(connector, "activate");
+  }
+  units = (await read()).units;
+  assert.equal(units.length, 4);
+  assert.equal(
+    calls.filter((c) => c.url.includes("/v1/requisitions")).length,
+    0,
+  );
+  assert.ok(
+    calls
+      .filter((c) => c.url.endsWith("/mcp"))
+      .every((c) =>
+        ["initialize", "tools/list"].includes(
+          JSON.parse(c.options.body).method,
+        ),
+      ),
+  );
+  const member = (scope) => ({ key: randomUUID(), org_id: org, scope });
+  for (const scope of ["buyer", "supplier"]) {
+    const m = member(scope);
+    await integration.attach(m);
+    assert.equal(m.negotiation_connected, true);
+    assert.equal(integration.negotiator.mcpConfigured(m), true);
+    await integration.negotiator.list(m);
+    await integration.negotiator.result(m, "req-test");
+  }
+  // MCP failure changes only that connector; REST OAuth and the Supplier path still work.
+  failMcp = true;
+  connectors.buyer = await action(connectors.buyer, "test");
+  assert.equal(connectors.buyer.state, "error");
+  const restBuyer = member("buyer");
+  await integration.attach(restBuyer);
+  assert.equal(restBuyer.negotiation_connected, true);
+  assert.equal(integration.negotiator.mcpConfigured(restBuyer), false);
+  failMcp = false;
+  connectors.buyer = await action(
+    await action(connectors.buyer, "test"),
+    "activate",
+  );
+  buyer = await action(buyer, "disable");
+  const blocked = member("buyer"),
+    permitted = member("supplier");
+  await integration.attach(blocked);
+  await integration.attach(permitted);
+  assert.equal(blocked.negotiation_connected, false);
+  assert.equal(permitted.negotiation_connected, true);
+  assert.equal(integration.negotiator.mcpConfigured(permitted), true);
+  await assert.rejects(
+    async () => integration.negotiator.list(blocked),
+    (e) => e.code === "integration_not_verified",
+  );
+  assert.equal(
+    (await read()).units.find((u) => u.id === connectors.buyer.id).is_primary,
+    false,
+  );
+  buyer = await action(buyer, "enable");
+  buyer = await action(buyer, "test");
+  connectors.buyer = (await read()).units.find(
+    (u) => u.id === connectors.buyer.id,
+  );
+  // A parent OAuth change during discovery cannot leave a verified/active child.
+  duringDiscovery = async () => {
+    buyer = await action(buyer, "disable");
+  };
+  await action(connectors.buyer, "test", 409);
+  assert.equal(
+    (await read()).units.find((u) => u.id === connectors.buyer.id).state,
+    "configured",
+  );
+  // Reusing a client for a different org/environment never sends those credentials.
+  const foreign = { key: randomUUID(), org_id: other, scope: "buyer" };
+  await integration.attach(foreign);
+  assert.deepEqual(await integration.negotiator.list(foreign), {
+    legacy: true,
+  });
+  assert.equal(
+    (await request("?environment=staging", null, "GET")).status,
+    200,
+  );
+  assert.equal(
+    (await (await request("?environment=staging", null, "GET")).json()).units
+      .length,
+    0,
+  );
+  const {
+    rows: [permissions],
+  } = await db.query(`select
+    has_function_privilege('authenticated','public.worktime_connection_units(uuid,text,text,uuid,uuid,jsonb)','execute') as client_rpc,
+    has_table_privilege('authenticated','worktime.organization_connection_units','select') as client_read,
+    has_function_privilege('service_role','public.worktime_connection_units(uuid,text,text,uuid,uuid,jsonb)','execute') as server_rpc`);
+  assert.deepEqual(permissions, {
+    client_rpc: false,
+    client_read: false,
+    server_rpc: true,
+  });
+  const mutate = (operation, unit, payload = {}, actor = owner) =>
+    execute("worktime_connection_units", {
+      target_organization: org,
+      deployment_environment: "production",
+      operation,
+      actor_id: actor,
+      unit_id: unit?.id ?? null,
+      payload: { version: unit?.version ?? 0, ...payload },
+    });
+  await assert.rejects(
+    mutate("enable", buyer, {}, stranger),
+    (e) => e.code === "PT403",
+  );
+  await assert.rejects(
+    mutate("enable", buyer, { version: 0 }),
+    (e) => e.code === "PT409",
+  );
+  await assert.rejects(
+    mutate("save_connector", connectors.supplier, {
+      scope: "buyer",
+      oauth_version: buyer.version,
+      settings: { oauth_id: buyer.id },
+    }),
+    (e) => e.code === "PT400",
+  );
+  await assert.rejects(
+    mutate("save_connector", connectors.supplier, {
+      oauth_version: supplier.version,
+      settings: { oauth_id: buyer.id },
+    }),
+    (e) => e.code === "PT400",
+  );
+});

@@ -66,26 +66,26 @@ export function createLiveAdapter(): Adapter & {
             `${organizationPath(id)}/integrations/negotiator${environment ? `?environment=${environment}` : ""}`,
           )
         ).json(),
-      save: async (id, role, input) =>
+      registerOAuth: async (id, role, input) =>
         (
           await request(
-            `${organizationPath(id)}/integrations/negotiator/${role}`,
-            undefined,
-            { method: "PUT", body: JSON.stringify(input) },
-          )
-        ).json(),
-      test: async (id, role, input) =>
-        (
-          await request(
-            `${organizationPath(id)}/integrations/negotiator/${role}/test`,
+            `${organizationPath(id)}/integrations/negotiator/oauth/${role}/register`,
             undefined,
             { method: "POST", body: JSON.stringify(input) },
           )
         ).json(),
-      disable: async (id, role, input) =>
+      saveConnector: async (id, input) =>
         (
           await request(
-            `${organizationPath(id)}/integrations/negotiator/${role}/disable`,
+            `${organizationPath(id)}/integrations/negotiator/connectors`,
+            undefined,
+            { method: "PUT", body: JSON.stringify(input) },
+          )
+        ).json(),
+      unitAction: async (id, unitId, action, input) =>
+        (
+          await request(
+            `${organizationPath(id)}/integrations/negotiator/units/${encodeURIComponent(unitId)}/${action}`,
             undefined,
             { method: "POST", body: JSON.stringify(input) },
           )

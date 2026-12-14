@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import Brand from "./Brand";
 import Workplace from "./App";
+import { SystemSettings } from "./OrganizationIntegrations";
 import { createLiveAdapter } from "./api";
 import { createSampleAdapter } from "./sample";
 import {
@@ -108,6 +109,7 @@ export default function Entry() {
         ? "Google sign-in could not be completed. Please try again."
         : "",
     );
+  const [settingsOrg, setSettingsOrg] = useState<string | null>(null);
   const [memberKey, setMemberKey] = useState(demoAuth?.memberKey ?? "");
   const session = demoAuth ? demoSession : liveSession;
   const adapter = demoAuth ? demoAdapter : liveAdapter;
@@ -228,6 +230,7 @@ export default function Entry() {
         memberships: [],
       }));
     }
+    setSettingsOrg(null);
     spaceStore.clearMemory();
     setMemberKey("");
     navigate("/login");
@@ -241,18 +244,42 @@ export default function Entry() {
     return () => cancelAnimationFrame(frame);
   }, [stage]);
   if (stage === "workplace" && signedIn && member && session) {
+    const organizations =
+      session.workspace_directory?.organizations.filter(
+        (org) => org.can_manage,
+      ) ?? [];
     return (
-      <Workplace
-        key={privateSpaceKey(session.user!.id, member)}
-        adapter={adapter}
-        session={session}
-        member={member}
-        initialState={spaceStore.read(member)}
-        onSaveState={(snapshot) => spaceStore.write(member, snapshot)}
-        onChangeSpace={chooseSpace}
-        onChooseWorkspace={() => navigate("/workspaces")}
-        onSignOut={signOut}
-      />
+      <>
+        <Workplace
+          key={privateSpaceKey(session.user!.id, member)}
+          adapter={adapter}
+          session={session}
+          member={member}
+          initialState={spaceStore.read(member)}
+          onSaveState={(snapshot) => spaceStore.write(member, snapshot)}
+          onChangeSpace={chooseSpace}
+          onChooseWorkspace={() => navigate("/workspaces")}
+          onSignOut={signOut}
+          onOpenSettings={
+            !demoAuth && organizations.length
+              ? () =>
+                  setSettingsOrg(
+                    organizations.find((org) => org.id === member.org_id)?.id ??
+                      organizations[0].id,
+                  )
+              : undefined
+          }
+        />
+        {settingsOrg && (
+          <SystemSettings
+            organizations={organizations}
+            initialOrganization={settingsOrg}
+            actions={liveAdapter.integrationActions}
+            onRefresh={refreshLiveSession}
+            onClose={() => setSettingsOrg(null)}
+          />
+        )}
+      </>
     );
   }
   const heading =

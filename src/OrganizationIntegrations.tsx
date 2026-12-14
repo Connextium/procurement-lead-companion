@@ -1,53 +1,122 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   IntegrationActions,
-  IntegrationConnection,
+  IntegrationUnit,
   IntegrationSettings,
   Scope,
 } from "./types";
 
-const labels: Record<string, string> = {
-  configured: "Configured — test OAuth next",
-  oauth_verified: "OAuth verified",
-  mcp_verified: "OAuth and MCP verified",
+const labels: Record<IntegrationUnit["state"], string> = {
+  pending: "Registration pending — retry to recover",
+  configured: "Configured — test next",
+  verified: "Verified",
   disabled: "Disabled",
   error: "Connection check failed",
 };
 const errors: Record<string, string> = {
   organization_mismatch:
-    "These credentials belong to a different organization or role.",
+    "The credential does not match this organization and role.",
   integration_auth_failed:
-    "Client authentication failed. Check the client ID and replace its secret.",
-  integration_scope_mismatch:
-    "The client is not permitted for this Buyer or Supplier role.",
-  mcp_error: "MCP could not be reached or authenticated.",
+    "Client authentication failed. Check the backend registration.",
+  integration_scope_mismatch: "The client is not permitted for this role.",
   mcp_read_tool_missing: "The expected read-only result tool is unavailable.",
   connection_test_failed:
-    "The connection could not be verified. Check the endpoint, credential and backend identity endpoint.",
+    "Check the endpoint and backend configuration, then test again.",
   endpoint_not_allowed: "The endpoint is not an approved public destination.",
 };
-export default function OrganizationIntegrations({
-  organizationId,
+export function SystemSettings({
+  organizations,
+  initialOrganization,
   actions,
   onRefresh,
   onClose,
 }: {
-  organizationId: string;
+  organizations: { id: string; name: string }[];
+  initialOrganization?: string;
   actions: IntegrationActions;
   onRefresh: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [data, setData] = useState<IntegrationSettings | null>(null),
-    [environment, setEnvironment] = useState<
-      "production" | "staging" | undefined
-    >(),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [organization, setOrganization] = useState(
+    initialOrganization ?? organizations[0]?.id ?? "",
+  );
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="system-settings"
+      aria-labelledby="system-settings-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onClose();
+      }}
+    >
+      <div className="workspace-actions settings-heading">
+        <h2 id="system-settings-title">System settings</h2>
+        <button
+          type="button"
+          className="text-button"
+          disabled={busy}
+          onClick={onClose}
+        >
+          Close settings
+        </button>
+      </div>
+      <label>
+        Organization
+        <select
+          value={organization}
+          disabled={busy}
+          onChange={(e) => setOrganization(e.target.value)}
+        >
+          {organizations.map((org) => (
+            <option key={org.id} value={org.id}>
+              {org.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {organization ? (
+        <OrganizationIntegrations
+          key={organization}
+          organizationId={organization}
+          actions={actions}
+          onRefresh={onRefresh}
+          busy={busy}
+          setBusy={setBusy}
+        />
+      ) : (
+        <p>Create an organization to configure its integrations.</p>
+      )}
+    </dialog>
+  );
+}
+export default function OrganizationIntegrations({
+  organizationId,
+  actions,
+  onRefresh,
+  busy,
+  setBusy,
+}: {
+  organizationId: string;
+  actions: IntegrationActions;
+  onRefresh: () => Promise<void>;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+}) {
+  const [data, setData] = useState<IntegrationSettings | null>(null);
+  const [environment, setEnvironment] = useState<"production" | "staging">();
+  const [error, setError] = useState("");
   const [epoch, setEpoch] = useState(0);
   useEffect(() => {
     let active = true;
     setData(null);
-    setError("");
     actions
       .read(organizationId, environment)
       .then((d) => {
@@ -66,31 +135,36 @@ export default function OrganizationIntegrations({
     setError("");
     try {
       await action();
-      setEpoch((e) => e + 1);
       await onRefresh();
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setEpoch((e) => e + 1);
       setBusy(false);
     }
   }
   return (
     <section
-      className="organization-integrations workspace-edit"
-      aria-label="Organization integrations"
+      className="organization-integrations"
+      aria-label="Negotiator integration settings"
     >
-      <div className="workspace-actions">
-        <h2>Organization integrations · Negotiator</h2>
-        <button className="text-button" disabled={busy} onClick={onClose}>
-          Close settings
-        </button>
-      </div>
+      <h3>Negotiator connections</h3>
       {error && (
         <div className="error-banner" role="alert">
           {error}
+          <button
+            className="text-button"
+            disabled={busy}
+            onClick={() => {
+              setError("");
+              setEpoch((e) => e + 1);
+            }}
+          >
+            Refresh settings
+          </button>
         </div>
       )}
-      {!data && !error && <p role="status">Loading integration settings…</p>}
+      {!data && !error && <p role="status">Loading settings…</p>}
       {data && (
         <>
           <p>
@@ -101,238 +175,296 @@ export default function OrganizationIntegrations({
             <input readOnly value={data.organization.id} />
           </label>
           <label>
-            Connection environment
+            Environment
             <select
               disabled={busy}
               value={data.environment}
-              onChange={(e) =>
-                setEnvironment(e.target.value as "production" | "staging")
-              }
+              onChange={(e) => {
+                setError("");
+                setEnvironment(e.target.value as "production" | "staging");
+              }}
             >
               <option value="production">Production</option>
               <option value="staging">Staging</option>
             </select>
           </label>
           <p>
-            The active application uses {data.active_environment} connections.
-            Workspaces inherit their organization’s configuration for their
-            Buyer or Supplier role.
+            The application uses {data.active_environment} connections.
+            Workspaces inherit the configuration for their organization and
+            role.
           </p>
           {!data.available && (
-            <p className="workspace-notice" role="status">
-              The server integration store needs its migration, service
-              credential and encryption key. Configure these deployment settings
-              before saving credentials.
+            <p className="workspace-notice">
+              Connection setup is unavailable. Ask your administrator to enable
+              the integration store.
             </p>
           )}
-          <div className="integration-role-grid">
-            {(["buyer", "supplier"] as Scope[]).map((scope) => (
-              <ConnectionEditor
-                key={`${organizationId}-${data.environment}-${scope}-${epoch}`}
-                scope={scope}
-                data={data}
-                connection={
-                  data.connections.find((c) => c?.scope === scope) ?? null
-                }
-                busy={busy}
-                change={change}
-                actions={actions}
-              />
-            ))}
-          </div>
+          {data.available && !data.registration_available && (
+            <p className="workspace-notice">
+              Automatic registration is unavailable. Ask your administrator to
+              enable it.
+            </p>
+          )}
+          {(["buyer", "supplier"] as Scope[]).map((scope) => (
+            <RoleUnits
+              key={`${data.environment}-${scope}-${epoch}`}
+              scope={scope}
+              data={data}
+              busy={busy}
+              change={change}
+              actions={actions}
+            />
+          ))}
         </>
       )}
     </section>
   );
 }
-function ConnectionEditor({
+function RoleUnits({
   scope,
   data,
-  connection: c,
   busy,
   change,
   actions,
 }: {
   scope: Scope;
   data: IntegrationSettings;
-  connection: IntegrationConnection | null;
   busy: boolean;
   change: (action: () => Promise<unknown>) => Promise<void>;
   actions: IntegrationActions;
 }) {
-  const [api, setApi] = useState(
-      c?.api_origin ?? data.allowed_origins[0] ?? "",
-    ),
-    [mcp, setMcp] = useState(c?.mcp_endpoint ?? `${api}/mcp`),
-    [clientId, setClientId] = useState(c?.client_id ?? ""),
-    [secret, setSecret] = useState("");
-  const base = { environment: data.environment, version: c?.version ?? 0 };
-  return (
-    <article className="integration-role">
-      <h3>{scope === "buyer" ? "Buyer" : "Supplier"} connection</h3>
-      <p className="workspace-access-tag">
-        {c ? labels[c.state] : "Not configured"}
-      </p>
-      {c?.error_code && (
-        <p className="error-banner" role="alert">
-          {errors[c.error_code] ??
-            "This connection needs another successful check."}
+  const oauth = data.units.find((u) => u.scope === scope && u.kind === "oauth");
+  const connector = data.units.find(
+    (u) => u.scope === scope && u.kind === "mcp",
+  );
+  const label = scope === "buyer" ? "Buyer" : "Supplier";
+  const [origin, setOrigin] = useState(
+    oauth?.api_origin ?? data.allowed_origins[0] ?? "",
+  );
+  const [name, setName] = useState(connector?.name ?? `${label} MCP`);
+  const [endpoint, setEndpoint] = useState(
+    connector?.mcp_endpoint ?? `${origin}/mcp`,
+  );
+  const base = { environment: data.environment };
+  const act = (
+    unit: IntegrationUnit,
+    action: "test" | "disable" | "enable" | "activate",
+  ) =>
+    change(() =>
+      actions.unitAction(data.organization.id, unit.id, action, {
+        ...base,
+        version: unit.version,
+      }),
+    );
+  function state(unit?: IntegrationUnit) {
+    return (
+      <>
+        <p className="workspace-access-tag">
+          {unit
+            ? `${labels[unit.state]}${unit.is_primary ? " · Active" : ""}`
+            : "Not configured"}
         </p>
-      )}
-      {c?.checked_at && (
-        <small>Last checked {new Date(c.checked_at).toLocaleString()}</small>
-      )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const entered = secret;
-          setSecret("");
-          void change(() =>
-            actions.save(data.organization.id, scope, {
-              ...base,
-              api_origin: api,
-              mcp_endpoint: mcp,
-              client_id: clientId,
-              ...(entered ? { client_secret: entered } : {}),
-            }),
-          );
-        }}
-      >
-        <fieldset disabled={busy || !data.available}>
-          <label>
-            API origin
-            <select
-              value={api}
-              onChange={(e) => {
-                setApi(e.target.value);
-                setMcp(`${e.target.value}/mcp`);
+        {unit?.error_code && (
+          <p className="error-banner" role="alert">
+            {errors[unit.error_code] ??
+              "This unit needs another successful check."}
+          </p>
+        )}
+        {unit?.checked_at && (
+          <small>
+            Last checked {new Date(unit.checked_at).toLocaleString()}
+          </small>
+        )}
+      </>
+    );
+  }
+  function controls(unit: IntegrationUnit) {
+    return (
+      <div className="workspace-actions">
+        <button
+          className="soft-button"
+          disabled={
+            busy ||
+            !data.available ||
+            unit.state === "pending" ||
+            unit.state === "disabled" ||
+            (unit.kind === "mcp" && oauth?.state !== "verified")
+          }
+          onClick={() => void act(unit, "test")}
+        >
+          {unit.kind === "oauth" ? "Test OAuth2" : "Test MCP / Discover tools"}
+        </button>
+        <button
+          className="text-button"
+          disabled={busy || !data.available || unit.state === "pending"}
+          onClick={() =>
+            void act(unit, unit.state === "disabled" ? "enable" : "disable")
+          }
+        >
+          {unit.state === "disabled" ? "Enable" : "Disable"}
+        </button>
+        {unit.kind === "mcp" && (
+          <button
+            className="soft-button"
+            disabled={
+              busy ||
+              !data.available ||
+              unit.state !== "verified" ||
+              oauth?.state !== "verified" ||
+              unit.is_primary
+            }
+            onClick={() => void act(unit, "activate")}
+          >
+            {unit.is_primary ? "Active connector" : "Activate connector"}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <section className="integration-role-section" aria-label={`${label} setup`}>
+      <h3>{label}</h3>
+      <div className="integration-unit-grid">
+        <article className="integration-role">
+          <h4>1 · {label} OAuth2 registration</h4>
+          {state(oauth)}
+          <p>Dedicated {scope} scope · Client Credentials</p>
+          {(!oauth || oauth.state === "pending") && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void change(() =>
+                  actions.registerOAuth(data.organization.id, scope, {
+                    ...base,
+                    version: oauth?.version ?? 0,
+                    api_origin: origin,
+                  }),
+                );
               }}
             >
-              {data.allowed_origins.map((origin) => (
-                <option key={origin} value={origin}>
-                  {origin}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            OAuth2 token URL
-            <input readOnly value={`${api}/oauth2/token`} />
-          </label>
-          <p>Client Credentials · HTTP Basic · scope: {scope}</p>
-          <label>
-            Client ID
-            <input
-              required
-              value={clientId}
-              maxLength={200}
-              onChange={(e) => setClientId(e.target.value)}
-            />
-          </label>
-          <label>
-            {c?.has_secret ? "Replace client secret" : "Client secret"}
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={secret}
-              maxLength={8000}
-              required={!c?.has_secret}
-              placeholder={
-                c?.has_secret
-                  ? "Leave blank to retain the stored secret"
-                  : "Enter the issued client secret"
-              }
-              onChange={(e) => setSecret(e.target.value)}
-            />
-          </label>
-          <label>
-            MCP endpoint
-            <input
-              required
-              type="url"
-              value={mcp}
-              maxLength={600}
-              onChange={(e) => setMcp(e.target.value)}
-            />
-          </label>
-          <p>
-            Streamable HTTP · uses this role’s OAuth2 token. Only approved read
-            tools are available to Advisor.
-          </p>
-          <div className="workspace-actions">
-            <button type="submit" className="primary-button">
-              {busy ? "Working…" : "Save connection"}
-            </button>
-          </div>
-        </fieldset>
-      </form>
-      {c && (
-        <div className="workspace-actions">
-          <button
-            className="soft-button"
-            disabled={busy || c.state === "disabled" || !data.available}
-            onClick={() =>
+              <fieldset
+                disabled={
+                  busy || !data.available || !data.registration_available
+                }
+              >
+                <label>
+                  API origin
+                  <select
+                    value={origin}
+                    disabled={!!oauth}
+                    onChange={(e) => {
+                      setOrigin(e.target.value);
+                      setEndpoint(`${e.target.value}/mcp`);
+                    }}
+                  >
+                    {data.allowed_origins.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button className="primary-button" type="submit">
+                  {oauth ? "Retry registration" : `Register ${label} OAuth2`}
+                </button>
+              </fieldset>
+            </form>
+          )}
+          {oauth?.client_id && (
+            <>
+              <label>
+                Client ID
+                <input readOnly value={oauth.client_id} />
+              </label>
+              <label>
+                Token URL
+                <input readOnly value={oauth.token_url ?? ""} />
+              </label>
+              <p>
+                {oauth.has_secret
+                  ? "Client secret is stored securely."
+                  : "Registration is incomplete."}
+              </p>
+            </>
+          )}
+          {oauth && controls(oauth)}
+        </article>
+        <article className="integration-role">
+          <h4>2 · {label} MCP connector</h4>
+          {state(connector)}
+          <p>Uses only the {label} OAuth2 registration.</p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
               void change(() =>
-                actions.test(data.organization.id, scope, {
+                actions.saveConnector(data.organization.id, {
                   ...base,
-                  kind: "oauth",
+                  scope,
+                  version: connector?.version ?? 0,
+                  ...(connector ? { id: connector.id } : {}),
+                  name,
+                  mcp_endpoint: endpoint,
                 }),
-              )
-            }
+              );
+            }}
           >
-            Test OAuth
-          </button>
-          <button
-            className="soft-button"
-            disabled={busy || c.state === "disabled" || !data.available}
-            onClick={() =>
-              void change(() =>
-                actions.test(data.organization.id, scope, {
-                  ...base,
-                  kind: "mcp",
-                }),
-              )
-            }
-          >
-            Test MCP / Discover tools
-          </button>
-          <button
-            className="text-button"
-            disabled={busy || c.state === "disabled" || !data.available}
-            onClick={() =>
-              void change(() =>
-                actions.disable(data.organization.id, scope, base),
-              )
-            }
-          >
-            Disable connection
-          </button>
-        </div>
-      )}
-      {c?.server_info && (
-        <p>
-          MCP server: {c.server_info.name} · {c.server_info.version}
-        </p>
-      )}
-      {!!c?.tools.length && (
-        <details>
-          <summary>Discovered tools ({c.tools.length})</summary>
-          <ul>
-            {c.tools.map((t) => (
-              <li key={t.name}>
-                <code>{t.name}</code> ·{" "}
-                {t.approved ? "Approved read tool" : "Unavailable to Advisor"}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      <p>
-        <small>
-          Disabling this connection stops new Companion requests. Revoke the
-          OAuth client in the Negotiator backend to invalidate its tokens there.
-        </small>
-      </p>
-    </article>
+            <fieldset
+              disabled={busy || !data.available || oauth?.state !== "verified"}
+            >
+              <label>
+                Connector name
+                <input
+                  required
+                  maxLength={100}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              <label>
+                OAuth2 client
+                <input
+                  readOnly
+                  value={oauth?.client_id ?? "Register and verify OAuth2 first"}
+                />
+              </label>
+              <label>
+                MCP endpoint
+                <input
+                  required
+                  type="url"
+                  maxLength={600}
+                  value={endpoint}
+                  onChange={(e) => setEndpoint(e.target.value)}
+                />
+              </label>
+              <button className="primary-button" type="submit">
+                Save {label} MCP
+              </button>
+            </fieldset>
+          </form>
+          {connector && controls(connector)}
+          {connector?.server_info && (
+            <p>
+              {connector.server_info.name} · {connector.server_info.version}
+            </p>
+          )}
+          {!!connector?.tools.length && (
+            <details>
+              <summary>Discovered tools ({connector.tools.length})</summary>
+              <ul>
+                {connector.tools.map((t) => (
+                  <li key={t.name}>
+                    <code>{t.name}</code> ·{" "}
+                    {t.approved
+                      ? "Approved read tool"
+                      : "Unavailable to Advisor"}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </article>
+      </div>
+    </section>
   );
 }

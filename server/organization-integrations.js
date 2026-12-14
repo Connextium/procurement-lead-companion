@@ -224,6 +224,15 @@ export function createOrganizationIntegrations({
         "Configure the server integration store and encryption key before saving connections.",
       );
   }
+  async function readConnections(organizationId, target) {
+    return available
+      ? Promise.all(
+          ["buyer", "supplier"].map(async (scope) =>
+            connectionMetadata(await store(organizationId, scope, target)),
+          ),
+        )
+      : [];
+  }
   function register(app) {
     const path = "/api/organizations/:org/integrations/negotiator";
     app.get(path, async (req, res) => {
@@ -417,5 +426,12 @@ export function createOrganizationIntegrations({
       res.json(connectionMetadata(result));
     });
   }
-  return { attach, negotiator, register, available, activeEnvironment };
+  return {
+    attach,
+    negotiator,
+    register,
+    available,
+    activeEnvironment,
+    readConnections,
+  };
 }

@@ -18,7 +18,7 @@ import {
   idempotencySchema,
 } from "./contracts.js";
 import { registerProcurementRoutes, procurementRpc } from "./procurement.js";
-import { createOrganizationIntegrations } from "./organization-integrations.js";
+import { createOrganizationIntegrations } from "./organization-connections.js";
 import { createNegotiator } from "./negotiator.js";
 import { answerAdvisor } from "./advisor.js";
 import { createAgentGateway, loadConfiguredAgents } from "./agents.js";
