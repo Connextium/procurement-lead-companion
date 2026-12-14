@@ -30,6 +30,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
     "20261214000100_organization_integrations.sql",
     "20261214000200_organization_connection_units.sql",
     "20261214000300_connection_unit_crud.sql",
+    "20261214000400_oauth_client_names.sql",
   ])
     await db.exec(
       await readFile(
@@ -97,6 +98,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
         `Bearer ${env.NEGOTIATOR_REGISTRATION_TOKEN}`,
       );
       const body = JSON.parse(options.body);
+      assert.equal(body.client_name, undefined);
       const key = `${body.org_id}:${body.scope}:${body.request_id}`;
       if (!registrations.has(key))
         registrations.set(key, {
@@ -273,19 +275,31 @@ test("role setup units enforce database permissions, retry recovery and isolated
     version: 0,
     api_origin: "https://api.example.com",
   };
-  assert.equal((await request("/oauth/buyer/register", body)).status, 502);
+  const buyerRegistration = { ...body, client_name: "  Acme Buying  " };
+  assert.equal(
+    (await request("/oauth/buyer/register", { ...body, client_name: "  " }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (await request("/oauth/buyer/register", buyerRegistration)).status,
+    502,
+  );
   let units = (await read()).units;
   assert.equal(units[0].state, "pending");
+  assert.equal(units[0].client_name, "Acme Buying");
   assert.equal(units[0].request_id, undefined);
   const retry = await request("/oauth/buyer/register", body);
   assert.equal(retry.status, 200);
   let buyer = await retry.json();
+  assert.equal(buyer.client_name, "Acme Buying");
   assert.equal(buyer.has_secret, true);
   assert.equal(buyer.sealed_secret, undefined);
   assert.ok(!JSON.stringify(buyer).includes("private-secret"));
   assert.equal(registrations.size, 1);
   let supplier = await (await request("/oauth/supplier/register", body)).json();
   assert.notEqual(buyer.client_id, supplier.client_id);
+  assert.equal(supplier.client_name, "Supplier OAuth2 client");
   assert.equal(registrations.size, 2);
   assert.equal(
     (
@@ -549,6 +563,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
       const before = await stored(supplier.id);
       supplier = await updateOAuth(supplier);
       assert.equal(supplier.state, "configured");
+      assert.equal(supplier.client_name, "Supplier OAuth2 client");
       assert.equal(
         (await stored(supplier.id)).sealed_secret,
         before.sealed_secret,
@@ -558,9 +573,12 @@ test("role setup units enforce database permissions, retry recovery and isolated
         false,
       );
       await updateOAuth(supplier, { client_id: "different-client" }, 400);
+      await updateOAuth(supplier, { client_name: "x".repeat(101) }, 400);
       supplier = await updateOAuth(supplier, {
         client_secret: "private-secret-for-supplier-at-least-twenty",
+        client_name: "Acme Supplier",
       });
+      assert.equal(supplier.client_name, "Acme Supplier");
       assert.notEqual(
         (await stored(supplier.id)).sealed_secret,
         before.sealed_secret,
@@ -591,6 +609,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
       await remove(supplier);
       assert.ok(!(await read()).units.some((u) => u.scope === "supplier"));
       assert.equal((await stored(supplier.id)).sealed_secret, null);
+      assert.equal((await stored(supplier.id)).client_name, null);
       assert.equal((await stored(child.id)).state, "deleted");
       assert.deepEqual(await stored(buyer.id), buyerBeforeDelete);
       const denied = member("supplier");
@@ -632,6 +651,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
         "/oauth/supplier",
         {
           ...body,
+          client_name: "  Supplier Partner  ",
           client_id: "client-supplier",
           client_secret: "private-secret-for-supplier-at-least-twenty",
         },
@@ -639,6 +659,12 @@ test("role setup units enforce database permissions, retry recovery and isolated
       );
       assert.equal(response.status, 200);
       supplier = await response.json();
+      assert.equal(supplier.client_name, "Supplier Partner");
+      assert.equal(
+        (await read()).units.find((unit) => unit.id === supplier.id)
+          .client_name,
+        "Supplier Partner",
+      );
       assert.equal(registrations.size, registrationsBeforeManual);
       assert.equal(
         (
@@ -692,9 +718,9 @@ test("role setup units enforce database permissions, retry recovery and isolated
       const {
         rows: [grants],
       } = await db.query(
-        "select has_function_privilege('service_role','public.worktime_connection_units_v1(uuid,text,text,uuid,uuid,jsonb)','execute') as bypass",
+        "select has_function_privilege('service_role','public.worktime_connection_units_v1(uuid,text,text,uuid,uuid,jsonb)','execute') as bypass_v1, has_function_privilege('service_role','public.worktime_connection_units_v2(uuid,text,text,uuid,uuid,jsonb)','execute') as bypass_v2",
       );
-      assert.equal(grants.bypass, false);
+      assert.deepEqual(grants, { bypass_v1: false, bypass_v2: false });
       // A fresh organization receives its own independent manual configuration.
       const fresh = await service.rpc("worktime_connection_units", {
         target_organization: other,

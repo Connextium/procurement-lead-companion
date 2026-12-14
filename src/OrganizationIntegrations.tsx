@@ -231,6 +231,7 @@ function RoleUnits({
   const [origin, setOrigin] = useState(
     oauth?.api_origin ?? data.allowed_origins[0] ?? "",
   );
+  const [clientName, setClientName] = useState(oauth?.client_name ?? "");
   const [clientId, setClientId] = useState(oauth?.client_id ?? "");
   const [secret, setSecret] = useState("");
   const [editingOAuth, setEditingOAuth] = useState(false);
@@ -250,6 +251,20 @@ function RoleUnits({
         version: unit.version,
       }),
     );
+  function clientNameInput(readOnly = false) {
+    return (
+      <label>
+        Client name
+        <input
+          required={!readOnly}
+          readOnly={readOnly}
+          maxLength={100}
+          value={clientName}
+          onChange={(e) => setClientName(e.target.value)}
+        />
+      </label>
+    );
+  }
   function state(unit?: IntegrationUnit) {
     return (
       <>
@@ -385,6 +400,7 @@ function RoleUnits({
                     ...base,
                     version: oauth?.version ?? 0,
                     api_origin: origin,
+                    client_name: clientName,
                   }),
                 );
               }}
@@ -394,6 +410,7 @@ function RoleUnits({
                   busy || !data.available || !data.registration_available
                 }
               >
+                {clientNameInput(!!oauth?.client_name)}
                 <label>
                   API origin
                   <select
@@ -411,7 +428,11 @@ function RoleUnits({
                     ))}
                   </select>
                 </label>
-                <button className="primary-button" type="submit">
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={!clientName.trim()}
+                >
                   {oauth
                     ? "Retry registration"
                     : `Add ${label} OAuth2 registration`}
@@ -423,6 +444,13 @@ function RoleUnits({
             <>
               {oauth?.client_id && (
                 <>
+                  <label>
+                    Client name
+                    <input
+                      readOnly
+                      value={oauth.client_name ?? `${label} OAuth2 client`}
+                    />
+                  </label>
                   <label>
                     Client ID
                     <input readOnly value={oauth.client_id} />
@@ -460,6 +488,7 @@ function RoleUnits({
                     version: oauth?.version ?? 0,
                     ...(oauth ? { id: oauth.id } : {}),
                     api_origin: origin,
+                    client_name: clientName,
                     client_id: clientId,
                     ...(entered ? { client_secret: entered } : {}),
                   }),
@@ -467,6 +496,7 @@ function RoleUnits({
               }}
             >
               <fieldset disabled={busy || !data.available}>
+                {clientNameInput()}
                 <label>
                   API origin
                   <select
@@ -518,13 +548,18 @@ function RoleUnits({
                   activation.
                 </p>
                 <div className="workspace-actions">
-                  <button className="primary-button" type="submit">
+                  <button
+                    className="primary-button"
+                    type="submit"
+                    disabled={!clientName.trim()}
+                  >
                     {oauth ? "Save OAuth2 changes" : "Add OAuth2 configuration"}
                   </button>
                   <button
                     type="button"
                     className="text-button"
                     onClick={() => {
+                      setClientName(oauth?.client_name ?? "");
                       setSecret("");
                       setEditingOAuth(false);
                     }}
@@ -572,7 +607,11 @@ function RoleUnits({
                 OAuth2 client
                 <input
                   readOnly
-                  value={oauth?.client_id ?? "Add and verify OAuth2 first"}
+                  value={
+                    oauth?.client_name ??
+                    oauth?.client_id ??
+                    "Add and verify OAuth2 first"
+                  }
                 />
               </label>
               <label>

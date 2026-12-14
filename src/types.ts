@@ -181,6 +181,7 @@ export type IntegrationUnit = {
   api_origin?: string;
   token_url?: string;
   client_id?: string;
+  client_name?: string;
   has_secret: boolean;
   name?: string;
   mcp_endpoint?: string;
@@ -209,7 +210,7 @@ export type IntegrationActions = {
   registerOAuth: (
     id: string,
     scope: Scope,
-    input: IntegrationVersion & { api_origin: string },
+    input: IntegrationVersion & { api_origin: string; client_name: string },
   ) => Promise<IntegrationUnit>;
   saveOAuth: (
     id: string,
@@ -217,6 +218,7 @@ export type IntegrationActions = {
     input: IntegrationVersion & {
       id?: string;
       api_origin: string;
+      client_name: string;
       client_id: string;
       client_secret?: string;
     },

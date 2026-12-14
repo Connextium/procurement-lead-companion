@@ -5,3 +5,4 @@ dist/
 !.env.example
 AnD/client_secret_*.apps.googleusercontent.com.json
 AnD/resend-email.md
+AnD/.env.*

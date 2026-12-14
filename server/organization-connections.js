@@ -9,6 +9,7 @@ import { endpointPolicy, secretVault } from "./integration-security.js";
 const environment = z.enum(["production", "staging"]);
 const role = z.enum(["buyer", "supplier"]);
 const baseInput = { environment, version: z.number().int().nonnegative() };
+const clientName = z.string().trim().min(1).max(100).optional();
 const context = (c) =>
   JSON.stringify([
     "negotiator",
@@ -46,6 +47,7 @@ export function unitMetadata(c) {
     api_origin: s.api_origin,
     token_url: s.api_origin ? `${s.api_origin}/oauth2/token` : undefined,
     client_id: s.client_id,
+    client_name: c.client_name ?? undefined,
     has_secret: !!c.sealed_secret,
     name: s.name,
     mcp_endpoint: s.mcp_endpoint,
@@ -300,7 +302,11 @@ export function createOrganizationIntegrations(options = {}) {
         );
       const scope = role.parse(req.params.role);
       const input = z
-        .strictObject({ ...baseInput, api_origin: z.url() })
+        .strictObject({
+          ...baseInput,
+          api_origin: z.url(),
+          client_name: clientName,
+        })
         .parse(req.body);
       const endpoint = policy.validate(input.api_origin);
       const c = await store(
@@ -406,6 +412,7 @@ export function createOrganizationIntegrations(options = {}) {
           ...baseInput,
           id: z.uuid().optional(),
           api_origin: z.url(),
+          client_name: clientName,
           client_id: z.string().trim().min(1).max(200),
           client_secret: z.string().min(1).max(8000).optional(),
         })
@@ -455,6 +462,7 @@ export function createOrganizationIntegrations(options = {}) {
         {
           scope,
           ...endpoints,
+          client_name: input.client_name,
           client_id: input.client_id,
           sealed_secret: sealed,
           version: restore ? previous.version : input.version,

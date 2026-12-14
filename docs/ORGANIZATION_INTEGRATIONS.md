@@ -16,7 +16,7 @@ Organization identity is registered once in the Negotiator backend. Role registr
 ## Deployment order
 
 1. Apply the backend migration `20261214000200_organization_registration.sql` to the Negotiator database. Deploy the backend's trusted registration endpoint and authenticated `/v1/integration/identity` endpoint.
-2. Apply the existing `20261214000100_organization_integrations.sql`, then `20261214000200_organization_connection_units.sql` and `20261214000300_connection_unit_crud.sql`, to the **Companion Auth database**. These are separate from the Negotiator database.
+2. Apply `20261214000100_organization_integrations.sql`, `20261214000200_organization_connection_units.sql`, `20261214000300_connection_unit_crud.sql`, and `20261214000400_oauth_client_names.sql` in order to the **Companion Auth database**.
 3. Configure the gateway settings below, then deploy the UI/gateway. Use isolated organizations to verify both roles before real sourcing work.
 
 | Server setting                              | Purpose                                                                                                                |
@@ -43,7 +43,7 @@ A pending registration has a **Retry registration** action. Its receipt is saved
 
 ## Add, update and delete
 
-- **Add OAuth2:** automatically register a dedicated client for the selected role, or select **Add existing OAuth2 client** to enter an issued client ID and secret. Manual setup does not require the automatic-registration token. One OAuth2 unit per role/environment is permitted.
+- **Add OAuth2:** enter a client name for Settings and the linked MCP connector. Automatically register a dedicated client for the selected role, or select **Add existing OAuth2 client** to enter an issued client ID and secret. Manual setup does not require the automatic-registration token. One OAuth2 unit per role/environment is permitted.
 - **Update OAuth2:** edit its approved API origin and client ID, or replace the secret. Leaving the secret blank retains it only for the unchanged client ID. Saving resets OAuth2 verification and the linked connector's discovery/activation; retest both before using MCP.
 - **Delete OAuth2 configuration:** confirm deletion on the Settings page. Companion clears its stored secret and removes the matching MCP configuration. Only redacted audit metadata and private registration receipts are retained, so re-adding can recover the original registered client. Deleted configurations are hidden from settings responses and cannot be re-enabled through stale actions. Upstream OAuth client revocation remains a separate backend operator action; the confirmation explains that distinction.
 - **MCP connectors:** add or update a connector using its matching verified OAuth2 registration. Updating clears previous discovery and activation. Deleting removes only that connector; the role's OAuth2 configuration can be used to add it again.
