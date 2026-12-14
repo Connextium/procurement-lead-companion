@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Building2, DoorOpen, Plus, RefreshCw } from "lucide-react";
-import { SystemSettings } from "./OrganizationIntegrations";
-import type {
-  IntegrationActions,
-  Scope,
-  WorkspaceActions,
-  WorkspaceDirectory,
-} from "./types";
+import type { Scope, WorkspaceActions, WorkspaceDirectory } from "./types";
 
 export type WorkspaceTask =
   | { kind: "organization" | "workspace" | "organizationRequest" | "request" }
@@ -35,16 +29,15 @@ export default function WorkspaceManagement({
   task,
   onTask,
   refresh,
-  integrations,
+  onOpenSettings,
 }: {
   directory: WorkspaceDirectory;
-  integrations: IntegrationActions;
+  onOpenSettings: (id: string) => void;
   actions: WorkspaceActions;
   task: WorkspaceTask | null;
   onTask: (task: WorkspaceTask | null) => void;
   refresh: () => Promise<void>;
 }) {
-  const [integrationOrg, setIntegrationOrg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -286,16 +279,6 @@ export default function WorkspaceManagement({
           </fieldset>
         </form>
       )}
-      {integrationOrg && (
-        <SystemSettings
-          key={integrationOrg}
-          organizations={ownedOrganizations}
-          initialOrganization={integrationOrg}
-          actions={integrations}
-          onRefresh={refresh}
-          onClose={() => setIntegrationOrg(null)}
-        />
-      )}
       {ownedOrganizations.length > 0 && (
         <details className="workspace-requests">
           <summary>Your organizations</summary>
@@ -305,9 +288,9 @@ export default function WorkspaceManagement({
                 <strong>{organization.name}</strong>
                 <button
                   className="soft-button"
-                  onClick={() => setIntegrationOrg(organization.id)}
+                  onClick={() => onOpenSettings(organization.id)}
                 >
-                  System settings
+                  Settings
                 </button>
                 <span>
                   Organization code <code>{organization.code}</code>

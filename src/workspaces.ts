@@ -53,14 +53,23 @@ export const appPages = [
   "documents",
   "agents",
   "credits",
+  "settings",
 ] as const;
 export type AppPage = (typeof appPages)[number];
 export type EntryRoute =
   | { kind: "landing" | "login" | "workspaces" | "how" | "plans" }
+  | { kind: "settings"; organizationId?: string }
   | { kind: "workplace"; page: AppPage };
 export function readRoute(hash: string): EntryRoute {
   const path = hash.replace(/^#/, "");
   if (path === "/login") return { kind: "login" };
+  if (path === "/settings" || path.startsWith("/settings?"))
+    return {
+      kind: "settings",
+      organizationId:
+        new URLSearchParams(path.split("?")[1] ?? "").get("organization") ??
+        undefined,
+    };
   if (path === "/workspaces") return { kind: "workspaces" };
   if (path === "/how-it-works") return { kind: "how" };
   if (path === "/plans") return { kind: "plans" };
@@ -80,7 +89,7 @@ export function entryStage(
   signedIn: boolean,
   hasSpace: boolean,
 ): EntryRoute["kind"] {
-  if ((route.kind === "workplace" || route.kind === "workspaces") && !signedIn)
+  if (["workplace", "workspaces", "settings"].includes(route.kind) && !signedIn)
     return "login";
   if (route.kind === "workplace" && !hasSpace) return "workspaces";
   return route.kind;

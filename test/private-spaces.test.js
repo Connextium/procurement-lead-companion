@@ -165,3 +165,19 @@ test("demo sign-in can resume, expires safely and signs out without deleting rol
   disk.setItem(DEMO_SESSION_KEY, "bad json");
   assert.equal(readDemoSession(disk, now), null);
 });
+
+test("Settings is a protected system page independent of workspace selection", () => {
+  const route = readRoute("#/settings?organization=organization-a");
+  assert.deepEqual(route, {
+    kind: "settings",
+    organizationId: "organization-a",
+  });
+  assert.equal(entryStage(route, false, false), "login");
+  assert.equal(entryStage(route, true, false), "settings");
+  assert.equal(entryStage(route, true, true), "settings");
+  assert.equal(readRoute("#/settings-injected").kind, "landing");
+  assert.deepEqual(readRoute("#/app/settings"), {
+    kind: "workplace",
+    page: "settings",
+  });
+});

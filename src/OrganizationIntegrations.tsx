@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   IntegrationActions,
   IntegrationUnit,
@@ -24,77 +24,67 @@ const errors: Record<string, string> = {
     "Check the endpoint and backend configuration, then test again.",
   endpoint_not_allowed: "The endpoint is not an approved public destination.",
 };
-export function SystemSettings({
+export function SettingsPage({
   organizations,
   initialOrganization,
   actions,
   onRefresh,
-  onClose,
 }: {
   organizations: { id: string; name: string }[];
   initialOrganization?: string;
   actions: IntegrationActions;
   onRefresh: () => Promise<void>;
-  onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [organization, setOrganization] = useState(
-    initialOrganization ?? organizations[0]?.id ?? "",
+    organizations.some((org) => org.id === initialOrganization)
+      ? initialOrganization!
+      : (organizations[0]?.id ?? ""),
   );
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
+  const selected = organizations.some((org) => org.id === organization)
+    ? organization
+    : (organizations[0]?.id ?? "");
   return (
-    <dialog
-      ref={dialog}
-      className="system-settings"
-      aria-labelledby="system-settings-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) onClose();
-      }}
-    >
-      <div className="workspace-actions settings-heading">
-        <h2 id="system-settings-title">System settings</h2>
-        <button
-          type="button"
-          className="text-button"
-          disabled={busy}
-          onClick={onClose}
-        >
-          Close settings
-        </button>
-      </div>
-      <label>
-        Organization
-        <select
-          value={organization}
-          disabled={busy}
-          onChange={(e) => setOrganization(e.target.value)}
-        >
-          {organizations.map((org) => (
-            <option key={org.id} value={org.id}>
-              {org.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {organization ? (
-        <OrganizationIntegrations
-          key={organization}
-          organizationId={organization}
-          actions={actions}
-          onRefresh={onRefresh}
-          busy={busy}
-          setBusy={setBusy}
-        />
+    <section className="settings-page" aria-labelledby="settings-title">
+      <span className="entry-eyebrow">ORGANIZATION SETTINGS</span>
+      <h1 id="settings-title">Settings</h1>
+      <p>
+        Manage OAuth2 registrations and MCP connectors for each organization.
+        Buyer and Supplier use separate credentials and connectors.
+      </p>
+      {organizations.length ? (
+        <>
+          <label>
+            Organization
+            <select
+              value={selected}
+              disabled={busy}
+              onChange={(e) => setOrganization(e.target.value)}
+            >
+              {organizations.map((org) => (
+                <option key={org.id} value={org.id}>
+                  {org.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <OrganizationIntegrations
+            key={selected}
+            organizationId={selected}
+            actions={actions}
+            onRefresh={onRefresh}
+            busy={busy}
+            setBusy={setBusy}
+          />
+        </>
       ) : (
-        <p>Create an organization to configure its integrations.</p>
+        <p className="workspace-notice">
+          Only organization owners can configure connections. Create an
+          organization under Your work, or ask its owner to manage these
+          settings.
+        </p>
       )}
-    </dialog>
+    </section>
   );
 }
 export default function OrganizationIntegrations({
@@ -241,6 +231,10 @@ function RoleUnits({
   const [origin, setOrigin] = useState(
     oauth?.api_origin ?? data.allowed_origins[0] ?? "",
   );
+  const [clientId, setClientId] = useState(oauth?.client_id ?? "");
+  const [secret, setSecret] = useState("");
+  const [editingOAuth, setEditingOAuth] = useState(false);
+  const [deleting, setDeleting] = useState<IntegrationUnit | null>(null);
   const [name, setName] = useState(connector?.name ?? `${label} MCP`);
   const [endpoint, setEndpoint] = useState(
     connector?.mcp_endpoint ?? `${origin}/mcp`,
@@ -282,6 +276,7 @@ function RoleUnits({
     return (
       <div className="workspace-actions">
         <button
+          type="button"
           className="soft-button"
           disabled={
             busy ||
@@ -295,6 +290,7 @@ function RoleUnits({
           {unit.kind === "oauth" ? "Test OAuth2" : "Test MCP / Discover tools"}
         </button>
         <button
+          type="button"
           className="text-button"
           disabled={busy || !data.available || unit.state === "pending"}
           onClick={() =>
@@ -305,6 +301,7 @@ function RoleUnits({
         </button>
         {unit.kind === "mcp" && (
           <button
+            type="button"
             className="soft-button"
             disabled={
               busy ||
@@ -318,18 +315,68 @@ function RoleUnits({
             {unit.is_primary ? "Active connector" : "Activate connector"}
           </button>
         )}
+        <button
+          type="button"
+          className="text-button settings-delete"
+          disabled={busy || !data.available}
+          onClick={() => setDeleting(unit)}
+        >
+          Delete{" "}
+          {unit.kind === "oauth" ? "OAuth2 configuration" : "MCP connector"}
+        </button>
       </div>
     );
   }
   return (
     <section className="integration-role-section" aria-label={`${label} setup`}>
       <h3>{label}</h3>
+      {deleting && (
+        <div className="settings-delete-confirm" role="alert">
+          <strong>
+            Delete {label}{" "}
+            {deleting.kind === "oauth"
+              ? "OAuth2 configuration"
+              : "MCP connector"}
+            ?
+          </strong>
+          <p>
+            {deleting.kind === "oauth"
+              ? `This removes the stored credential and the linked ${label} MCP connector from Companion. The OAuth2 client on the Negotiator server must be revoked separately.`
+              : "This removes the MCP connector configuration from this organization."}
+          </p>
+          <div className="workspace-actions">
+            <button
+              type="button"
+              className="soft-button settings-delete"
+              disabled={busy}
+              onClick={() =>
+                void change(() =>
+                  actions.deleteUnit(data.organization.id, deleting.id, {
+                    ...base,
+                    version: deleting.version,
+                  }),
+                )
+              }
+            >
+              Confirm delete
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => setDeleting(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       <div className="integration-unit-grid">
         <article className="integration-role">
-          <h4>1 · {label} OAuth2 registration</h4>
+          <h4>{label} OAuth2</h4>
           {state(oauth)}
-          <p>Dedicated {scope} scope · Client Credentials</p>
-          {(!oauth || oauth.state === "pending") && (
+          <p>Dedicated {scope} scope · Client Credentials · HTTP Basic</p>
+          {(!oauth || oauth.state === "pending") && !editingOAuth && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -365,32 +412,133 @@ function RoleUnits({
                   </select>
                 </label>
                 <button className="primary-button" type="submit">
-                  {oauth ? "Retry registration" : `Register ${label} OAuth2`}
+                  {oauth
+                    ? "Retry registration"
+                    : `Add ${label} OAuth2 registration`}
                 </button>
               </fieldset>
             </form>
           )}
-          {oauth?.client_id && (
+          {!editingOAuth && (
             <>
-              <label>
-                Client ID
-                <input readOnly value={oauth.client_id} />
-              </label>
-              <label>
-                Token URL
-                <input readOnly value={oauth.token_url ?? ""} />
-              </label>
-              <p>
-                {oauth.has_secret
-                  ? "Client secret is stored securely."
-                  : "Registration is incomplete."}
-              </p>
+              {oauth?.client_id && (
+                <>
+                  <label>
+                    Client ID
+                    <input readOnly value={oauth.client_id} />
+                  </label>
+                  <label>
+                    Token URL
+                    <input readOnly value={oauth.token_url ?? ""} />
+                  </label>
+                  <p>
+                    {oauth.has_secret
+                      ? "Client secret is stored securely."
+                      : "Registration is incomplete."}
+                  </p>
+                </>
+              )}
+              <button
+                type="button"
+                className="soft-button"
+                disabled={busy || !data.available}
+                onClick={() => setEditingOAuth(true)}
+              >
+                {oauth ? "Update OAuth2" : "Add existing OAuth2 client"}
+              </button>
             </>
+          )}
+          {editingOAuth && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const entered = secret;
+                setSecret("");
+                void change(() =>
+                  actions.saveOAuth(data.organization.id, scope, {
+                    ...base,
+                    version: oauth?.version ?? 0,
+                    ...(oauth ? { id: oauth.id } : {}),
+                    api_origin: origin,
+                    client_id: clientId,
+                    ...(entered ? { client_secret: entered } : {}),
+                  }),
+                );
+              }}
+            >
+              <fieldset disabled={busy || !data.available}>
+                <label>
+                  API origin
+                  <select
+                    value={origin}
+                    onChange={(e) => setOrigin(e.target.value)}
+                  >
+                    {data.allowed_origins.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Token URL
+                  <input readOnly value={`${origin}/oauth2/token`} />
+                </label>
+                <label>
+                  Client ID
+                  <input
+                    required
+                    maxLength={200}
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                  />
+                </label>
+                <label>
+                  {oauth?.has_secret
+                    ? "Replace client secret"
+                    : "Client secret"}
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    maxLength={8000}
+                    value={secret}
+                    required={
+                      !oauth?.has_secret || clientId !== oauth.client_id
+                    }
+                    placeholder={
+                      oauth?.has_secret
+                        ? "Leave blank to retain the stored secret"
+                        : "Enter the issued client secret"
+                    }
+                    onChange={(e) => setSecret(e.target.value)}
+                  />
+                </label>
+                <p>
+                  Saving requires a new OAuth2 check and a new MCP check before
+                  activation.
+                </p>
+                <div className="workspace-actions">
+                  <button className="primary-button" type="submit">
+                    {oauth ? "Save OAuth2 changes" : "Add OAuth2 configuration"}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      setSecret("");
+                      setEditingOAuth(false);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </fieldset>
+            </form>
           )}
           {oauth && controls(oauth)}
         </article>
         <article className="integration-role">
-          <h4>2 · {label} MCP connector</h4>
+          <h4>{label} MCP connector</h4>
           {state(connector)}
           <p>Uses only the {label} OAuth2 registration.</p>
           <form
@@ -424,7 +572,7 @@ function RoleUnits({
                 OAuth2 client
                 <input
                   readOnly
-                  value={oauth?.client_id ?? "Register and verify OAuth2 first"}
+                  value={oauth?.client_id ?? "Add and verify OAuth2 first"}
                 />
               </label>
               <label>
@@ -438,7 +586,7 @@ function RoleUnits({
                 />
               </label>
               <button className="primary-button" type="submit">
-                Save {label} MCP
+                {connector ? `Update ${label} MCP` : `Add ${label} MCP`}
               </button>
             </fieldset>
           </form>

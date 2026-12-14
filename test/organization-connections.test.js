@@ -29,6 +29,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
     "20261213000200_organization_codes.sql",
     "20261214000100_organization_integrations.sql",
     "20261214000200_organization_connection_units.sql",
+    "20261214000300_connection_unit_crud.sql",
   ])
     await db.exec(
       await readFile(
@@ -182,7 +183,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
   };
   const options = { env, fetcher, lookup, serviceClient: service, legacy };
   const integration = createOrganizationIntegrations(options);
-  const app = createWorkspaceApp({
+  const appOptions = {
     env,
     fetcher,
     integrationStore: service,
@@ -221,8 +222,8 @@ test("role setup units enforce database permissions, retry recovery and isolated
         }
       },
     }),
-  });
-  const server = app.listen(0, "127.0.0.1");
+  };
+  let server = createWorkspaceApp(appOptions).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(
     () =>
@@ -466,5 +467,252 @@ test("role setup units enforce database permissions, retry recovery and isolated
       settings: { oauth_id: buyer.id },
     }),
     (e) => e.code === "PT400",
+  );
+  await t.test(
+    "OAuth2 and MCP CRUD preserve role isolation, receipts and deletion boundaries",
+    async () => {
+      // Exercise CRUD after a gateway restart, using the same durable state.
+      await new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
+      server = createWorkspaceApp(appOptions).listen(0, "127.0.0.1");
+      await new Promise((resolve) => server.once("listening", resolve));
+      async function remove(unit, expected = 200, cookie = "owner") {
+        const response = await request(
+          `/units/${unit.id}`,
+          { environment: "production", version: unit.version },
+          "DELETE",
+          cookie,
+        );
+        assert.equal(
+          response.status,
+          expected,
+          JSON.stringify(await response.clone().json()),
+        );
+        return response.json();
+      }
+      const stored = async (id) =>
+        (
+          await db.query(
+            "select * from worktime.organization_connection_units where id=$1",
+            [id],
+          )
+        ).rows[0];
+      const updateOAuth = async (unit, extra = {}, expected = 200) => {
+        const response = await request(
+          `/oauth/${unit.scope}`,
+          {
+            environment: "production",
+            version: unit.version,
+            id: unit.id,
+            api_origin: "https://api.example.com",
+            client_id: unit.client_id,
+            ...extra,
+          },
+          "PUT",
+        );
+        assert.equal(
+          response.status,
+          expected,
+          JSON.stringify(await response.clone().json()),
+        );
+        return response.json();
+      };
+      await remove(connectors.supplier, 404, "stranger");
+      await remove({ ...connectors.supplier, version: 0 }, 409);
+      await remove(connectors.supplier);
+      assert.ok(
+        !(await read()).units.some((u) => u.id === connectors.supplier.id),
+      );
+      const rest = member("supplier");
+      await integration.attach(rest);
+      assert.equal(rest.negotiation_connected, true);
+      assert.equal(integration.negotiator.mcpConfigured(rest), false);
+      let response = await request(
+        "/connectors",
+        {
+          environment: "production",
+          version: 0,
+          scope: "supplier",
+          name: "Re-added Supplier MCP",
+          mcp_endpoint: "https://api.example.com/mcp",
+        },
+        "PUT",
+      );
+      assert.equal(response.status, 200);
+      let child = await response.json();
+      assert.equal(child.id, connectors.supplier.id);
+      assert.ok(child.version > connectors.supplier.version);
+      await action(connectors.supplier, "test", 409);
+      child = await action(await action(child, "test"), "activate");
+      const before = await stored(supplier.id);
+      supplier = await updateOAuth(supplier);
+      assert.equal(supplier.state, "configured");
+      assert.equal(
+        (await stored(supplier.id)).sealed_secret,
+        before.sealed_secret,
+      );
+      assert.equal(
+        (await read()).units.find((u) => u.id === child.id).is_primary,
+        false,
+      );
+      await updateOAuth(supplier, { client_id: "different-client" }, 400);
+      supplier = await updateOAuth(supplier, {
+        client_secret: "private-secret-for-supplier-at-least-twenty",
+      });
+      assert.notEqual(
+        (await stored(supplier.id)).sealed_secret,
+        before.sealed_secret,
+      );
+      assert.equal(supplier.sealed_secret, undefined);
+      assert.ok(!JSON.stringify(supplier).includes("private-secret"));
+      supplier = await action(supplier, "test");
+      child = (await read()).units.find((u) => u.id === child.id);
+      response = await request(
+        "/connectors",
+        {
+          environment: "production",
+          version: child.version,
+          id: child.id,
+          scope: "supplier",
+          name: "Updated Supplier MCP",
+          mcp_endpoint: "https://api.example.com/mcp",
+        },
+        "PUT",
+      );
+      assert.equal(response.status, 200);
+      child = await response.json();
+      assert.equal(child.name, "Updated Supplier MCP");
+      assert.equal(child.state, "configured");
+      assert.equal(child.tools.length, 0);
+      child = await action(await action(child, "test"), "activate");
+      const buyerBeforeDelete = await stored(buyer.id);
+      await remove(supplier);
+      assert.ok(!(await read()).units.some((u) => u.scope === "supplier"));
+      assert.equal((await stored(supplier.id)).sealed_secret, null);
+      assert.equal((await stored(child.id)).state, "deleted");
+      assert.deepEqual(await stored(buyer.id), buyerBeforeDelete);
+      const denied = member("supplier");
+      await integration.attach(denied);
+      assert.equal(denied.negotiation_connected, false);
+      await assert.rejects(
+        async () => integration.negotiator.list(denied),
+        (e) => e.code === "integration_not_verified",
+      );
+      const deletedOAuth = await stored(supplier.id);
+      const deletedUpdate = await request(
+        "/oauth/supplier",
+        {
+          ...body,
+          id: supplier.id,
+          version: deletedOAuth.version,
+          client_id: "client-supplier",
+          client_secret: "private-secret-for-supplier-at-least-twenty",
+        },
+        "PUT",
+      );
+      assert.equal(deletedUpdate.status, 409);
+      await assert.rejects(
+        mutate("enable", await stored(supplier.id)),
+        (e) => e.code === "PT409",
+      );
+      // Re-add through automatic registration recovers the original receipt/client.
+      response = await request("/oauth/supplier/register", body);
+      assert.equal(response.status, 200);
+      supplier = await response.json();
+      assert.equal(supplier.client_id, "client-supplier");
+      assert.equal(registrations.size, 2);
+      assert.equal(supplier.request_id, undefined);
+      assert.equal(supplier.registration_receipts, undefined);
+      await remove(supplier);
+      // An existing client can also be added manually, with no upstream provisioning call.
+      const registrationsBeforeManual = registrations.size;
+      response = await request(
+        "/oauth/supplier",
+        {
+          ...body,
+          client_id: "client-supplier",
+          client_secret: "private-secret-for-supplier-at-least-twenty",
+        },
+        "PUT",
+      );
+      assert.equal(response.status, 200);
+      supplier = await response.json();
+      assert.equal(registrations.size, registrationsBeforeManual);
+      assert.equal(
+        (
+          await request(
+            "/oauth/supplier",
+            {
+              ...body,
+              client_id: "duplicate",
+              client_secret: "private-secret",
+            },
+            "PUT",
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await request(
+            "/oauth/buyer",
+            {
+              ...body,
+              id: supplier.id,
+              version: supplier.version,
+              client_id: "client-supplier",
+              client_secret: "private-secret",
+            },
+            "PUT",
+          )
+        ).status,
+        409,
+      );
+      await remove(supplier);
+      await remove(buyer);
+      const empty = await read();
+      assert.equal(empty.units.length, 0);
+      assert.equal(empty.connections.length, 0);
+      for (const scope of ["buyer", "supplier"]) {
+        const m = member(scope);
+        await integration.attach(m);
+        assert.equal(m.negotiation_connected, false);
+        assert.equal(integration.negotiator.mcpConfigured(m), false);
+      }
+      assert.ok(
+        (
+          await db.query(
+            "select sealed_secret from worktime.organization_connection_units where organization_id=$1",
+            [org],
+          )
+        ).rows.every((r) => r.sealed_secret === null),
+      );
+      const {
+        rows: [grants],
+      } = await db.query(
+        "select has_function_privilege('service_role','public.worktime_connection_units_v1(uuid,text,text,uuid,uuid,jsonb)','execute') as bypass",
+      );
+      assert.equal(grants.bypass, false);
+      // A fresh organization receives its own independent manual configuration.
+      const fresh = await service.rpc("worktime_connection_units", {
+        target_organization: other,
+        deployment_environment: "production",
+        operation: "save_oauth",
+        actor_id: owner,
+        unit_id: null,
+        payload: {
+          version: 0,
+          scope: "buyer",
+          api_origin: "https://api.example.com",
+          client_id: "other-client",
+          sealed_secret: "v1.encrypted-server-test-placeholder",
+        },
+      });
+      assert.equal(fresh.error, undefined);
+      assert.equal(fresh.data.organization_id, other);
+      assert.equal((await read()).units.length, 0);
+    },
   );
 });

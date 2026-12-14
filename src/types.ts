@@ -211,6 +211,21 @@ export type IntegrationActions = {
     scope: Scope,
     input: IntegrationVersion & { api_origin: string },
   ) => Promise<IntegrationUnit>;
+  saveOAuth: (
+    id: string,
+    scope: Scope,
+    input: IntegrationVersion & {
+      id?: string;
+      api_origin: string;
+      client_id: string;
+      client_secret?: string;
+    },
+  ) => Promise<IntegrationUnit>;
+  deleteUnit: (
+    id: string,
+    unitId: string,
+    input: IntegrationVersion,
+  ) => Promise<{ deleted: true }>;
   saveConnector: (
     id: string,
     input: IntegrationVersion & {

@@ -14,6 +14,7 @@ import {
   MessageSquare,
   ShieldCheck,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Users,
   Wallet,
@@ -21,7 +22,7 @@ import {
 } from "lucide-react";
 import Brand from "./Brand";
 import Workplace from "./App";
-import { SystemSettings } from "./OrganizationIntegrations";
+import { SettingsPage } from "./OrganizationIntegrations";
 import { createLiveAdapter } from "./api";
 import { createSampleAdapter } from "./sample";
 import {
@@ -109,7 +110,6 @@ export default function Entry() {
         ? "Google sign-in could not be completed. Please try again."
         : "",
     );
-  const [settingsOrg, setSettingsOrg] = useState<string | null>(null);
   const [memberKey, setMemberKey] = useState(demoAuth?.memberKey ?? "");
   const session = demoAuth ? demoSession : liveSession;
   const adapter = demoAuth ? demoAdapter : liveAdapter;
@@ -170,7 +170,7 @@ export default function Entry() {
   useEffect(() => {
     if (loading) return;
     if (
-      (route.kind === "workplace" || route.kind === "workspaces") &&
+      ["workplace", "workspaces", "settings"].includes(route.kind) &&
       !signedIn
     ) {
       location.replace("#/login");
@@ -230,7 +230,6 @@ export default function Entry() {
         memberships: [],
       }));
     }
-    setSettingsOrg(null);
     spaceStore.clearMemory();
     setMemberKey("");
     navigate("/login");
@@ -244,54 +243,34 @@ export default function Entry() {
     return () => cancelAnimationFrame(frame);
   }, [stage]);
   if (stage === "workplace" && signedIn && member && session) {
-    const organizations =
-      session.workspace_directory?.organizations.filter(
-        (org) => org.can_manage,
-      ) ?? [];
     return (
-      <>
-        <Workplace
-          key={privateSpaceKey(session.user!.id, member)}
-          adapter={adapter}
-          session={session}
-          member={member}
-          initialState={spaceStore.read(member)}
-          onSaveState={(snapshot) => spaceStore.write(member, snapshot)}
-          onChangeSpace={chooseSpace}
-          onChooseWorkspace={() => navigate("/workspaces")}
-          onSignOut={signOut}
-          onOpenSettings={
-            !demoAuth && organizations.length
-              ? () =>
-                  setSettingsOrg(
-                    organizations.find((org) => org.id === member.org_id)?.id ??
-                      organizations[0].id,
-                  )
-              : undefined
-          }
-        />
-        {settingsOrg && (
-          <SystemSettings
-            organizations={organizations}
-            initialOrganization={settingsOrg}
-            actions={liveAdapter.integrationActions}
-            onRefresh={refreshLiveSession}
-            onClose={() => setSettingsOrg(null)}
-          />
-        )}
-      </>
+      <Workplace
+        key={privateSpaceKey(session.user!.id, member)}
+        adapter={adapter}
+        session={session}
+        member={member}
+        initialState={spaceStore.read(member)}
+        onSaveState={(snapshot) => spaceStore.write(member, snapshot)}
+        onChangeSpace={chooseSpace}
+        onChooseWorkspace={() => navigate("/workspaces")}
+        onSignOut={signOut}
+        settingsActions={!demoAuth ? liveAdapter.integrationActions : undefined}
+        onSettingsRefresh={refreshLiveSession}
+      />
     );
   }
   const heading =
     stage === "login"
       ? "Log in"
-      : stage === "workspaces"
-        ? "Your work"
-        : stage === "how"
-          ? "How it works"
-          : stage === "plans"
-            ? "Plans"
-            : "Overview";
+      : stage === "settings"
+        ? "Settings"
+        : stage === "workspaces"
+          ? "Your work"
+          : stage === "how"
+            ? "How it works"
+            : stage === "plans"
+              ? "Plans"
+              : "Overview";
   return (
     <PublicLayout
       route={stage}
@@ -300,7 +279,7 @@ export default function Entry() {
       onOpen={openWorkplace}
     >
       {loading &&
-      (route.kind === "workplace" || route.kind === "workspaces") ? (
+      ["workplace", "workspaces", "settings"].includes(route.kind) ? (
         <div className="entry-loading">
           <LoaderCircle size={22} className="spin" />
           Opening your workplace…
@@ -316,10 +295,34 @@ export default function Entry() {
           onOpen={() => navigate("/workspaces")}
           error={error}
         />
+      ) : stage === "settings" && session?.user ? (
+        demoAuth ? (
+          <section className="settings-page">
+            <h1>Settings</h1>
+            <p>Sign in with your account to manage organization connections.</p>
+          </section>
+        ) : (
+          <SettingsPage
+            key={route.kind === "settings" ? route.organizationId : "settings"}
+            organizations={
+              session.workspace_directory?.organizations.filter(
+                (org) => org.can_manage,
+              ) ?? []
+            }
+            initialOrganization={
+              route.kind === "settings" ? route.organizationId : undefined
+            }
+            actions={liveAdapter.integrationActions}
+            onRefresh={refreshLiveSession}
+          />
+        )
       ) : stage === "workspaces" && session ? (
         <WorkspaceChooser
           session={session}
           current={memberKey}
+          onOpenSettings={(id) =>
+            navigate(`/settings?organization=${encodeURIComponent(id)}`)
+          }
           onChoose={chooseSpace}
           onSignOut={() => void signOut().catch((e) => setError(e.message))}
           error={error}
@@ -328,7 +331,6 @@ export default function Entry() {
               ? undefined
               : {
                   actions: liveAdapter.workspaceActions,
-                  integrations: liveAdapter.integrationActions,
                   refresh: refreshLiveSession,
                 }
           }
@@ -429,6 +431,32 @@ function PublicLayout({
               </button>
             );
           })}
+          {signedIn && (
+            <>
+              <button
+                className={`nav-item ${route === "workspaces" ? "active" : ""}`}
+                aria-current={route === "workspaces" ? "page" : undefined}
+                onClick={() => {
+                  setMenu(false);
+                  navigate("/workspaces");
+                }}
+              >
+                <Layers size={17} />
+                Your work
+              </button>
+              <button
+                className={`nav-item ${route === "settings" ? "active" : ""}`}
+                aria-current={route === "settings" ? "page" : undefined}
+                onClick={() => {
+                  setMenu(false);
+                  navigate("/settings");
+                }}
+              >
+                <SlidersHorizontal size={17} />
+                Settings
+              </button>
+            </>
+          )}
         </nav>
         <div className="entry-sidebar-bottom">
           <div className="entry-sidebar-note">
@@ -632,15 +660,16 @@ function WorkspaceChooser({
   onSignOut,
   error,
   management,
+  onOpenSettings,
 }: {
   session: Session;
   current: string;
+  onOpenSettings: (id: string) => void;
   onChoose: (key: string) => void;
   onSignOut: () => void;
   error: string;
   management?: {
     actions: WorkspaceActions;
-    integrations: import("./types").IntegrationActions;
     refresh: () => Promise<void>;
   };
 }) {
@@ -678,7 +707,7 @@ function WorkspaceChooser({
         <WorkspaceManagement
           directory={directory}
           actions={management.actions}
-          integrations={management.integrations}
+          onOpenSettings={onOpenSettings}
           refresh={management.refresh}
           task={task}
           onTask={setTask}

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { AppError } from "./contracts.js";
@@ -281,7 +282,7 @@ export function createOrganizationIntegrations(options = {}) {
         environment: target,
         active_environment: activeEnvironment,
         allowed_origins: policy.origins,
-        units: units.map(unitMetadata),
+        units: units.filter((c) => c.state !== "deleted").map(unitMetadata),
         connections:
           configured && !units.length
             ? await old.readConnections(organization.id, target)
@@ -396,6 +397,83 @@ export function createOrganizationIntegrations(options = {}) {
       adapters.clear();
       res.json(unitMetadata(saved));
     });
+    app.put(`${path}/oauth/:role`, async (req, res) => {
+      const org = await owner(req);
+      ready();
+      const scope = role.parse(req.params.role);
+      const input = z
+        .strictObject({
+          ...baseInput,
+          id: z.uuid().optional(),
+          api_origin: z.url(),
+          client_id: z.string().trim().min(1).max(200),
+          client_secret: z.string().min(1).max(8000).optional(),
+        })
+        .parse(req.body);
+      const endpoints = policy.validate(input.api_origin);
+      const units = await store(org.id, input.environment);
+      const previous = units.find(
+        (c) => c.kind === "oauth" && c.scope === scope,
+      );
+      const restore = !input.id && previous?.state === "deleted";
+      if (
+        (input.id &&
+          (input.id !== previous?.id || previous?.state === "deleted")) ||
+        (!input.id && previous && !restore) ||
+        (restore && input.version !== 0)
+      )
+        throw new AppError(
+          409,
+          "connection_changed",
+          "Refresh this role's OAuth2 configuration before saving.",
+        );
+      if (
+        !input.client_secret &&
+        (!previous?.sealed_secret ||
+          previous.settings.client_id !== input.client_id)
+      )
+        throw new AppError(
+          400,
+          "secret_required",
+          "Enter a client secret when adding or changing the client ID.",
+        );
+      const c = previous ?? {
+        id: randomUUID(),
+        organization_id: org.id,
+        environment: input.environment,
+        scope,
+      };
+      const sealed = input.client_secret
+        ? vault.seal(input.client_secret, context(c))
+        : previous.sealed_secret;
+      const result = await store(
+        org.id,
+        input.environment,
+        "save_oauth",
+        req.userId,
+        previous?.id ?? null,
+        {
+          scope,
+          ...endpoints,
+          client_id: input.client_id,
+          sealed_secret: sealed,
+          version: restore ? previous.version : input.version,
+          restore,
+          new_id: c.id,
+        },
+      );
+      adapters.clear();
+      res.json(unitMetadata(result));
+    });
+    app.delete(`${path}/units/:unit`, async (req, res) => {
+      const org = await owner(req);
+      ready();
+      const input = z.strictObject(baseInput).parse(req.body),
+        id = z.uuid().parse(req.params.unit);
+      await store(org.id, input.environment, "delete", req.userId, id, input);
+      adapters.clear();
+      res.json({ deleted: true });
+    });
     app.put(`${path}/connectors`, async (req, res) => {
       const org = await owner(req);
       ready();
@@ -422,15 +500,26 @@ export function createOrganizationIntegrations(options = {}) {
         oauth.settings.api_origin,
         input.mcp_endpoint,
       );
+      const previous = units.find(
+        (c) => c.kind === "mcp" && c.scope === input.scope,
+      );
+      const restore = !input.id && previous?.state === "deleted";
+      if (restore && input.version !== 0)
+        throw new AppError(
+          409,
+          "connection_changed",
+          "Refresh settings before adding the connector.",
+        );
       const result = await store(
         org.id,
         input.environment,
         "save_connector",
         req.userId,
-        input.id ?? null,
+        input.id ?? (restore ? previous.id : null),
         {
           scope: input.scope,
-          version: input.version,
+          version: restore ? previous.version : input.version,
+          restore,
           oauth_version: oauth.version,
           settings: {
             name: input.name,
@@ -460,7 +549,7 @@ export function createOrganizationIntegrations(options = {}) {
         operation = action;
       if (action === "test") {
         if (
-          ["pending", "disabled"].includes(c.state) ||
+          ["pending", "disabled", "deleted"].includes(c.state) ||
           !oauth?.sealed_secret ||
           (c.kind === "mcp" && oauth.state !== "verified")
         )
