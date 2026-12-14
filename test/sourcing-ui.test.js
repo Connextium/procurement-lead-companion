@@ -1,0 +1,188 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Window } from "happy-dom";
+import { act, createElement } from "react";
+import { createServer } from "vite";
+
+test("an open Supplier workspace can refresh and quote a new sourcing request", async (t) => {
+  const window = new Window({
+    url: "https://companion.example.test/#/app/sourcing",
+  });
+  for (const key of [
+    "window",
+    "document",
+    "location",
+    "localStorage",
+    "navigator",
+    "HTMLElement",
+    "HTMLTextAreaElement",
+    "Event",
+  ])
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      value: key === "window" ? window : window[key],
+    });
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const { createRoot } = await import("react-dom/client");
+  const vite = await createServer({
+    server: { middlewareMode: true, ws: false },
+    appType: "custom",
+  });
+  t.after(async () => {
+    await vite.close();
+    await window.happyDOM.close();
+  });
+  const { default: Workplace } = await vite.ssrLoadModule("/src/App.tsx");
+  const { createSampleAdapter } = await vite.ssrLoadModule("/src/sample.ts");
+  const { emptyPrivateSpace } = await vite.ssrLoadModule(
+    "/src/private-space.ts",
+  );
+  const adapter = createSampleAdapter();
+  const session = await adapter.session();
+  const buyer = session.memberships.find(
+    (member) => member.key === "acme-buyer",
+  );
+  const supplier = session.memberships.find(
+    (member) => member.key === "pacific-supplier",
+  );
+  const procurement = adapter.procurement(buyer);
+  await procurement.command({
+    type: "product.create",
+    code: "SENSOR",
+    name: "Outdoor sensor",
+    specification: "IP65 housing",
+    reason: "Initial specification",
+  });
+  const [product] = (await procurement.read()).products;
+  await procurement.command({
+    type: "product.approve",
+    product_id: product.id,
+    revision_id: product.revisions[0].id,
+  });
+  await procurement.command({
+    type: "relationship.invite",
+    name: supplier.name,
+    email: "supplier@example.test",
+  });
+  const [relationship] = (await procurement.read()).relationships;
+  await adapter.procurement(supplier).command({
+    type: "relationship.accept",
+    invitation_id: relationship.id,
+  });
+  async function sendRequest(title) {
+    await procurement.command({
+      type: "event.create",
+      title,
+      requirements: "Please quote delivery of 500 sensors.",
+      relationship_ids: [relationship.id],
+      lines: [
+        {
+          product_id: product.id,
+          revision_id: product.revisions[0].id,
+          quantity: 500,
+          unit: "units",
+        },
+      ],
+    });
+    const [event] = (await procurement.read()).events;
+    return procurement.start(event.id, {
+      relationship_id: relationship.id,
+      buyer_mandate: "Private buyer ceiling",
+      buyer_opening_ask: "Please include lead time.",
+      max_rounds: 6,
+      request_id: crypto.randomUUID(),
+    });
+  }
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const click = (button) =>
+    act(async () =>
+      button.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
+    );
+  const button = (label) =>
+    [...host.querySelectorAll("button")].find(
+      (item) =>
+        item.getAttribute("aria-label") === label ||
+        item.textContent.trim() === label,
+    );
+  const requestRow = (id) =>
+    [...host.querySelectorAll(".case-row")].find((row) =>
+      row.textContent.includes(id),
+    );
+  const quote = {
+    supplier_mandate: "Minimum viable margin",
+    supplier_opening_quote: "$14 per sensor, delivered in four weeks.",
+  };
+
+  try {
+    await act(async () =>
+      root.render(
+        createElement(Workplace, {
+          adapter,
+          session,
+          member: supplier,
+          initialState: emptyPrivateSpace(),
+          onSaveState: () => {},
+        }),
+      ),
+    );
+    const id = await sendRequest("Outdoor sensor order");
+    assert.equal(requestRow(id), undefined);
+    await click(button("Refresh module"));
+    const row = requestRow(id);
+    assert.ok(row, "Refreshing Sourcing shows the buyer's new request");
+    assert.match(row.textContent, /Quote requested/);
+
+    const secondId = await sendRequest("Follow-up sensor order");
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.ok(
+      requestRow(secondId),
+      "Returning to Sourcing reloads new requests",
+    );
+
+    await click(row);
+    assert.match(host.textContent, /Please quote delivery of 500 sensors/);
+    assert.doesNotMatch(host.textContent, /Private buyer ceiling/);
+    await click(button("Home"));
+    const thirdId = await sendRequest("Sensor order from another session");
+    await click(button("View sourcing"));
+    assert.ok(
+      requestRow(thirdId),
+      "Opening Sourcing shows the current request list",
+    );
+    await click(requestRow(id));
+    await click(button("Prepare quote"));
+    const form = host.querySelector("dialog form");
+    const [mandate, openingQuote] = form.querySelectorAll("textarea");
+    for (const [field, value] of [
+      [mandate, quote.supplier_mandate],
+      [openingQuote, quote.supplier_opening_quote],
+    ]) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          window.HTMLTextAreaElement.prototype,
+          "value",
+        ).set.call(field, value);
+        field.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+    }
+    await act(async () =>
+      form.dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+      ),
+    );
+    assert.match(host.textContent, /Quote submitted/);
+    assert.equal(
+      (await adapter.get(buyer, id)).status,
+      "QUEUED_FOR_NEGOTIATION",
+    );
+    assert.equal(
+      (await adapter.get(buyer, secondId)).status,
+      "AWAITING_SUPPLIER_QUOTE",
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

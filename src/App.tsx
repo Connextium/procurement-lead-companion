@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -336,6 +337,45 @@ export default function Workplace({
     chatEnd = useRef<HTMLDivElement>(null),
     mobileNavButton = useRef<HTMLButtonElement>(null),
     toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const casesRequest = useRef<{
+    epoch: number;
+    promise: Promise<Requisition[]>;
+  } | null>(null);
+  const showingSourcingList = page === "sourcing" && !selected;
+  const loadCases = useCallback(
+    (force = false) => {
+      const current = epoch.current;
+      const pending = casesRequest.current;
+      if (!force && pending?.epoch === current) return pending.promise;
+
+      const promise = adapter
+        .list(member)
+        .then((rows) => {
+          if (
+            current === epoch.current &&
+            casesRequest.current?.promise === promise
+          ) {
+            setCases((old) => {
+              const previous = new Map(old.map((r) => [r.requisition_id, r]));
+              return rows.map((row) => {
+                const detail = previous.get(row.requisition_id);
+                return detail?.updated_at === row.updated_at
+                  ? { ...detail, ...row }
+                  : row;
+              });
+            });
+          }
+          return rows;
+        })
+        .finally(() => {
+          if (casesRequest.current?.promise === promise)
+            casesRequest.current = null;
+        });
+      casesRequest.current = { epoch: current, promise };
+      return promise;
+    },
+    [adapter, member],
+  );
   const agent = agents.find((a) => a.id === agentId) ?? agents[0];
   const notify = (text: string) => {
     setToast(text);
@@ -348,6 +388,10 @@ export default function Workplace({
     setMobileNav(false);
     setError("");
   }
+  function openSourcing() {
+    setSelected(null);
+    go("sourcing");
+  }
   useEffect(() => {
     if (!connected) {
       setLoading(false);
@@ -356,10 +400,9 @@ export default function Workplace({
     const current = ++epoch.current;
     setLoading(true);
     setError("");
-    Promise.all([adapter.list(member), adapter.agents(member)])
+    Promise.all([loadCases(), adapter.agents(member)])
       .then(async ([rows, catalog]) => {
         if (epoch.current !== current) return;
-        setCases(rows);
         setAgents(catalog);
         setAgentId(
           catalog.some((a) => a.id === initialState.agentId)
@@ -388,7 +431,21 @@ export default function Workplace({
     return () => {
       if (epoch.current === current) epoch.current++;
     };
-  }, [adapter, member, connected]);
+  }, [adapter, member, connected, loadCases]);
+  useEffect(() => {
+    if (!connected || member.scope !== "supplier" || !showingSourcingList)
+      return;
+    const reload = () => {
+      if (!document.hidden) void loadCases().catch(() => {});
+    };
+    reload();
+    window.addEventListener("focus", reload);
+    const timer = window.setInterval(reload, 30_000);
+    return () => {
+      window.removeEventListener("focus", reload);
+      window.clearInterval(timer);
+    };
+  }, [connected, member.scope, showingSourcingList, loadCases]);
   useEffect(() => {
     if (loading) return;
     onSaveState({
@@ -439,12 +496,13 @@ export default function Workplace({
       !["QUEUED_FOR_NEGOTIATION", "NEGOTIATING"].includes(selected.status)
     )
       return;
+    let active = true;
     const key = epoch.current;
     const timer = setInterval(() => {
       adapter
         .get(member, selected.requisition_id)
         .then((r) => {
-          if (key === epoch.current) {
+          if (active && key === epoch.current) {
             setSelected(r);
             setCases((old) =>
               old.map((x) =>
@@ -455,7 +513,10 @@ export default function Workplace({
         })
         .catch(() => {});
     }, 5000);
-    return () => clearInterval(timer);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [adapter, member, selected?.requisition_id, selected?.status]);
   useEffect(() => {
     const update = () => {
@@ -466,12 +527,12 @@ export default function Workplace({
     return () => window.removeEventListener("hashchange", update);
   }, []);
   async function refresh() {
-    if (!member) return;
+    if (!connected) return;
     const e = epoch.current;
     setLoading(true);
+    setError("");
     try {
-      const rows = await adapter.list(member);
-      if (e === epoch.current) setCases(rows);
+      await loadCases(true);
       if (selected) {
         const r = await adapter.get(member, selected.requisition_id);
         if (e === epoch.current) setSelected(r);
@@ -687,13 +748,12 @@ export default function Workplace({
         go("sourcing");
         notify(notice);
       }
-      const [detail, rows] = await Promise.all([
+      const [detail] = await Promise.all([
         adapter.get(member, id),
-        adapter.list(member),
+        loadCases(true),
       ]);
       if (epoch.current === current) {
         setSelected(detail);
-        setCases(rows);
       }
     } catch (err) {
       if (epoch.current === current)
@@ -900,17 +960,20 @@ export default function Workplace({
         </section>
       );
 
-    if (
-      page === "products" ||
-      page === "relationships" ||
-      (page === "sourcing" && !selected)
-    )
+    if (page === "products" || page === "relationships" || showingSourcingList)
       return (
         <ProcurementModules
           adapter={adapter}
           member={member}
           page={page}
           negotiations={cases}
+          negotiationsLoading={loading}
+          refreshNegotiations={async () => {
+            if (!connected) return;
+            const current = epoch.current;
+            await loadCases(true);
+            if (current === epoch.current) setError("");
+          }}
           openNegotiation={(r) => void openCase(r)}
           createRequest={moduleCreate}
           onCreateHandled={() => setModuleCreate(0)}
@@ -967,7 +1030,7 @@ export default function Workplace({
             <div className="suggestions">
               <button
                 onClick={() =>
-                  member?.scope === "buyer" ? newRequisition() : go("sourcing")
+                  member?.scope === "buyer" ? newRequisition() : openSourcing()
                 }
               >
                 <Plus size={14} />
@@ -998,7 +1061,7 @@ export default function Workplace({
           <section className="recent">
             <div className="section-title">
               <h2>Pick up where you left off</h2>
-              <button className="text-button" onClick={() => go("sourcing")}>
+              <button className="text-button" onClick={openSourcing}>
                 All sourcing
               </button>
             </div>
@@ -1099,7 +1162,7 @@ export default function Workplace({
     if (page === "sourcing" && selected)
       return (
         <section className="detail-page">
-          <button className="back-button" onClick={() => setSelected(null)}>
+          <button className="back-button" onClick={openSourcing}>
             All sourcing
           </button>
           <div className="page-heading">
@@ -1579,10 +1642,7 @@ export default function Workplace({
                   key={id}
                   className={`nav-item ${page === id ? "active" : ""}`}
                   aria-current={page === id ? "page" : undefined}
-                  onClick={() => {
-                    if (id === "sourcing") setSelected(null);
-                    go(id);
-                  }}
+                  onClick={() => (id === "sourcing" ? openSourcing() : go(id))}
                 >
                   <Icon size={17} />
                   <span>

@@ -22,6 +22,8 @@ type Props = {
   member: Member;
   page: "sourcing" | "products" | "relationships";
   negotiations: Requisition[];
+  negotiationsLoading: boolean;
+  refreshNegotiations: () => Promise<void>;
   openNegotiation: (r: Requisition) => void;
   createRequest: number;
   onCreateHandled: () => void;
@@ -37,6 +39,8 @@ export default function ProcurementModules({
   member,
   page,
   negotiations,
+  negotiationsLoading,
+  refreshNegotiations,
   openNegotiation,
   createRequest,
   onCreateHandled,
@@ -81,6 +85,11 @@ export default function ProcurementModules({
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const event = data.events.find((e) => e.id === eventId);
   const active = data.relationships.filter((r) => r.status === "active");
+  const visibleNegotiations = negotiations.filter((r) =>
+    `${r.title ?? ""} ${r.requisition_id} ${r.buyer_org_id} ${r.supplier_org_id}`
+      .toLowerCase()
+      .includes(search.toLowerCase()),
+  );
   useEffect(() => {
     let live = true;
     setLoaded(false);
@@ -282,7 +291,9 @@ export default function ProcurementModules({
               ? "Reusable requirements, with a clear history of every revision."
               : page === "relationships"
                 ? "Connect your organizations. Keep each party’s work private."
-                : "Each buying exercise, its supplier conversations and the resulting decisions."}
+                : member.scope === "supplier"
+                  ? "Review customer requests and submit quotes."
+                  : "Each buying exercise, its supplier conversations and the resulting decisions."}
           </p>
         </div>
         <div className="module-actions">
@@ -290,7 +301,12 @@ export default function ProcurementModules({
             className="icon-button"
             disabled={busy}
             aria-label="Refresh module"
-            onClick={() => void run(async () => {}, "View refreshed.")}
+            onClick={() =>
+              void run(
+                page === "sourcing" ? refreshNegotiations : async () => {},
+                "View refreshed.",
+              )
+            }
           >
             <RefreshCw size={16} />
           </button>
@@ -996,29 +1012,39 @@ export default function ProcurementModules({
             />
           </div>
           <div className="case-list">
-            {negotiations
-              .filter((r) =>
-                `${r.title ?? ""} ${r.requisition_id} ${r.buyer_org_id} ${r.supplier_org_id}`
-                  .toLowerCase()
-                  .includes(search.toLowerCase()),
-              )
-              .map((r) => (
-                <button
-                  className="case-row"
-                  key={r.requisition_id}
-                  onClick={() => openNegotiation(r)}
-                >
-                  <div>
-                    <strong>{r.title ?? r.requisition_id}</strong>
-                    <p>
-                      {r.requisition_id} ·{" "}
-                      {r.status.replaceAll("_", " ").toLowerCase()}
-                    </p>
-                  </div>
-                  <ArrowUpRight size={16} />
-                </button>
-              ))}
+            {visibleNegotiations.map((r) => (
+              <button
+                className="case-row"
+                key={r.requisition_id}
+                onClick={() => openNegotiation(r)}
+              >
+                <div>
+                  <strong>{r.title ?? r.requisition_id}</strong>
+                  <p>
+                    {r.title && `${r.requisition_id} · `}
+                    {member.scope === "supplier" &&
+                    r.status === "AWAITING_SUPPLIER_QUOTE"
+                      ? "Quote requested"
+                      : r.status.replaceAll("_", " ").toLowerCase()}
+                  </p>
+                </div>
+                <ArrowUpRight size={16} />
+              </button>
+            ))}
           </div>
+          {member.scope === "supplier" &&
+            !negotiationsLoading &&
+            !visibleNegotiations.length && (
+              <p className="gentle-note">
+                {member.negotiation_connected === false
+                  ? member.org_id
+                    ? "Verify your organization’s Supplier OAuth connection in Settings to receive requests."
+                    : "Open a Supplier organization workspace to receive requests."
+                  : negotiations.length
+                    ? "No negotiations match your search."
+                    : "No customer negotiations yet."}
+              </p>
+            )}
         </>
       )}
     </section>
