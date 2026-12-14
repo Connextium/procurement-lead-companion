@@ -1,6 +1,6 @@
 # Organization-scoped Negotiator connections
 
-Owners open **Settings** in the workplace's upper-right corner, or **Your work → Your organizations → System settings**. The settings panel opens on the right. Select an owned organization and environment. The organization's UUID and unique display code come from the authenticated organization directory; workspace members cannot change integration settings.
+Owners select **Settings** in the left navigation. In a workplace, `#/app/settings` opens the page while keeping the workspace navigation. The signed-in `#/settings` page is also available before choosing a workspace, and **Your work → Your organizations → Settings** selects an organization directly. Select an owned organization and environment. The organization's UUID and display code come from the authenticated directory; members cannot read or change owner configuration.
 
 Each organization/environment has four independently managed units:
 
@@ -16,7 +16,7 @@ Organization identity is registered once in the Negotiator backend. Role registr
 ## Deployment order
 
 1. Apply the backend migration `20261214000200_organization_registration.sql` to the Negotiator database. Deploy the backend's trusted registration endpoint and authenticated `/v1/integration/identity` endpoint.
-2. Apply the existing `20261214000100_organization_integrations.sql`, then `20261214000200_organization_connection_units.sql`, to the **Companion Auth database**. These are separate from the Negotiator database.
+2. Apply the existing `20261214000100_organization_integrations.sql`, then `20261214000200_organization_connection_units.sql` and `20261214000300_connection_unit_crud.sql`, to the **Companion Auth database**. These are separate from the Negotiator database.
 3. Configure the gateway settings below, then deploy the UI/gateway. Use isolated organizations to verify both roles before real sourcing work.
 
 | Server setting                              | Purpose                                                                                                                |
@@ -33,7 +33,7 @@ Keep these values server-side without a `VITE_` prefix. Registration does not us
 ## Owner workflow
 
 1. Select the organization and Production or Staging. The panel identifies the active application environment. Use a separate backend origin/database for staging; the backend's one-registration-per-role identity is scoped to its database.
-2. Select an approved API origin under **Buyer OAuth2 registration** and choose **Register Buyer OAuth2**. The gateway sends the authenticated organization ID/code and Buyer scope, then encrypts the issued secret. The UI displays the client ID and fixed token URL. The grant is Client Credentials with HTTP Basic authentication.
+2. Select an approved API origin under **Buyer OAuth2 registration** and choose **Add Buyer OAuth2 registration**. The gateway sends the authenticated organization ID/code and Buyer scope, then encrypts the issued secret. The UI displays the client ID and fixed token URL. The grant is Client Credentials with HTTP Basic authentication.
 3. Choose **Test OAuth2**. The gateway obtains a Buyer token and checks `/v1/integration/identity`; organization, client ID and scope must all match. A token alone is insufficient proof.
 4. Name and save the **Buyer MCP connector**. Its linked client is read-only and fixed to the Buyer registration. Choose **Test MCP / Discover tools**, then **Activate connector**. Discovery initializes the stateless Streamable HTTP connection and lists tools without invoking business writes. Advisor is allowed only `get_negotiation_result` when its annotations confirm read-only, non-destructive behavior.
 5. Repeat the two setup units for Supplier. It receives a different client ID/secret and requests Supplier scope only.
@@ -41,18 +41,26 @@ Keep these values server-side without a `VITE_` prefix. Registration does not us
 
 A pending registration has a **Retry registration** action. Its receipt is saved before the upstream call; after a timeout, restart or lost response, retry recovers the same role credential rather than issuing another client. Backend signing-key rotation during a pending registration can prevent recovery and requires administrator reconciliation; keep the original key available until pending receipts are resolved. Organization-code conflicts and revoked registrations require administrator reconciliation, rather than automatic replacement.
 
+## Add, update and delete
+
+- **Add OAuth2:** automatically register a dedicated client for the selected role, or select **Add existing OAuth2 client** to enter an issued client ID and secret. Manual setup does not require the automatic-registration token. One OAuth2 unit per role/environment is permitted.
+- **Update OAuth2:** edit its approved API origin and client ID, or replace the secret. Leaving the secret blank retains it only for the unchanged client ID. Saving resets OAuth2 verification and the linked connector's discovery/activation; retest both before using MCP.
+- **Delete OAuth2 configuration:** confirm deletion on the Settings page. Companion clears its stored secret and removes the matching MCP configuration. Only redacted audit metadata and private registration receipts are retained, so re-adding can recover the original registered client. Deleted configurations are hidden from settings responses and cannot be re-enabled through stale actions. Upstream OAuth client revocation remains a separate backend operator action; the confirmation explains that distinction.
+- **MCP connectors:** add or update a connector using its matching verified OAuth2 registration. Updating clears previous discovery and activation. Deleting removes only that connector; the role's OAuth2 configuration can be used to add it again.
+- After deletion, the organization/environment remains managed and cannot fall back to old credentials, even if every visible setup unit was removed. All changes require owner authorization and current versions. The versioned internal RPC implementation is not executable by clients or by the service role directly.
+
 ## Lifecycle and compatibility
 
 - Database uniqueness permits one OAuth unit and one MCP unit per organization, environment and role. Cross-role links, duplicate connectors, foreign unit IDs and stale versions are rejected. Parent OAuth versions are checked after network tests, so a concurrent disable or change cannot activate stale discovery.
 - OAuth and MCP units are tested, disabled and re-enabled separately. Re-enabling requires another test. Disabling or failing OAuth invalidates only that role's connector. MCP discovery failure leaves verified OAuth available for REST. An already-running request may finish.
 - Disabling a Companion unit blocks new Companion calls. Upstream client revocation remains a backend operator action on `oauth_clients.disabled_at`; it immediately invalidates that client's token use there.
-- Existing owner-only manual credential API routes and the earlier per-role store remain supported. Until an organization/environment has new units, existing explicit configuration continues to resolve. Once new units exist, that organization/environment uses these units exclusively: missing, disabled, failed or unverified roles never fall back to earlier credentials.
+- Existing owner-only manual credential API routes and the earlier per-role store remain supported. Until an organization/environment has new units, existing explicit configuration continues to resolve. Once new units have been created, including after deletion, that organization/environment uses these units exclusively: missing, disabled, failed or unverified roles never fall back to earlier credentials.
 - Tokens and adapters are cached by unit ID/version. Each incoming authorized workspace request reads current managed state. Role and organization are derived from authenticated workspace access, never from model arguments.
 - Secrets are sealed with AES-256-GCM and authenticated context including organization, environment, role and unit ID. Retain old encryption keys until all relevant records have been re-sealed; losing a key makes existing ciphertext unreadable.
 - Approved public HTTPS destinations are validated, private/local DNS results and redirects are rejected, and the internal Quick bridge is excluded. Every MCP result call rechecks tool annotations and the read allowlist. Explicit human form actions retain their REST validation and idempotency controls.
 
 ## Verification
 
-`npm test` covers registration receipt recovery, separate client credentials, identity mismatch, read-only discovery, two active role connectors, role-specific disablement, parent changes during discovery, cross-role links, stale versions, service-only database permissions, inherited workspace configuration and existing manual-route compatibility. SQL tests run on embedded PostgreSQL. `npm run build` checks TypeScript and the frontend; `npm run format:check` covers formatting.
+`npm test` covers OAuth2/MCP add-update-delete flows after a gateway restart, secret retention/replacement, deleted-credential cleanup, cascaded role-specific deletion, re-add receipt recovery, protected Settings routes, registration receipt recovery, separate client credentials, identity mismatch, read-only discovery, two active role connectors, role-specific disablement, parent changes during discovery, cross-role links, stale versions, service-only database permissions, inherited workspace configuration and existing manual-route compatibility. SQL tests run on embedded PostgreSQL. `npm run build` checks TypeScript and the frontend; `npm run format:check` covers formatting.
 
 After deployment, test one Buyer workspace and one Supplier workspace with isolated organizations. Verify their own result/documents, the shared draft agreement and explicit human decisions. Confirm that foreign organization records, private opposite-party documents and Advisor write calls remain denied. Connection tests themselves create no requisitions, quotes or decisions.

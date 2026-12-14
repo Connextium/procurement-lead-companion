@@ -74,6 +74,22 @@ export function createLiveAdapter(): Adapter & {
             { method: "POST", body: JSON.stringify(input) },
           )
         ).json(),
+      saveOAuth: async (id, role, input) =>
+        (
+          await request(
+            `${organizationPath(id)}/integrations/negotiator/oauth/${role}`,
+            undefined,
+            { method: "PUT", body: JSON.stringify(input) },
+          )
+        ).json(),
+      deleteUnit: async (id, unitId, input) =>
+        (
+          await request(
+            `${organizationPath(id)}/integrations/negotiator/units/${encodeURIComponent(unitId)}`,
+            undefined,
+            { method: "DELETE", body: JSON.stringify(input) },
+          )
+        ).json(),
       saveConnector: async (id, input) =>
         (
           await request(

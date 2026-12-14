@@ -43,6 +43,7 @@ import type {
   DecisionInput,
   DocumentKind,
   Member,
+  IntegrationActions,
   QuoteInput,
   Requisition,
   Session,
@@ -51,6 +52,7 @@ import type {
 
 import ProcurementModules from "./modules/ProcurementModules";
 import Brand from "./Brand";
+import { SettingsPage } from "./OrganizationIntegrations";
 import {
   ownedWorkspaces,
   workspaceId,
@@ -77,6 +79,7 @@ const navItems: { id: AppPage; label: string; icon: LucideIcon }[] = [
   { id: "relationships", label: "Relationships", icon: Users },
   { id: "documents", label: "Documents", icon: FileText },
   { id: "agents", label: "Agents", icon: Sparkles },
+  { id: "settings", label: "Settings", icon: SlidersHorizontal },
 ];
 const amount = (n: number) => new Intl.NumberFormat("en-CA").format(n);
 const date = (s: string) =>
@@ -158,7 +161,8 @@ type WorkplaceProps = {
   member: Member;
   onChangeSpace: (key: string) => void;
   onChooseWorkspace: () => void;
-  onOpenSettings?: () => void;
+  settingsActions?: IntegrationActions;
+  onSettingsRefresh: () => Promise<void>;
   onSignOut: () => Promise<void>;
   initialState: PrivateSpaceState;
   onSaveState: (state: PrivateSpaceState) => void;
@@ -169,7 +173,8 @@ export default function Workplace({
   member,
   onChangeSpace,
   onChooseWorkspace,
-  onOpenSettings,
+  settingsActions,
+  onSettingsRefresh,
   onSignOut,
   initialState,
   onSaveState,
@@ -787,6 +792,25 @@ export default function Workplace({
     );
   }
   function content() {
+    if (page === "settings")
+      return settingsActions ? (
+        <SettingsPage
+          organizations={
+            session.workspace_directory?.organizations.filter(
+              (org) => org.can_manage,
+            ) ?? []
+          }
+          initialOrganization={member.org_id ?? undefined}
+          actions={settingsActions}
+          onRefresh={onSettingsRefresh}
+        />
+      ) : (
+        <section className="settings-page">
+          <h1>Settings</h1>
+          <p>Sign in with your account to manage organization connections.</p>
+        </section>
+      );
+
     if (
       page === "products" ||
       page === "relationships" ||
@@ -1396,7 +1420,7 @@ export default function Workplace({
 
   return (
     <div
-      className={`app ${advisorOpen ? "with-advisor" : ""} ${mobileNav ? "mobile-nav-open" : ""}`}
+      className={`app ${advisorOpen && page !== "settings" ? "with-advisor" : ""} ${mobileNav ? "mobile-nav-open" : ""}`}
     >
       <a className="skip-link" href="#workspace-main">
         Skip to workspace
@@ -1462,14 +1486,19 @@ export default function Workplace({
             .filter(
               (item) =>
                 connected ||
-                ["home", "sourcing", "products", "relationships"].includes(
-                  item.id,
-                ),
+                [
+                  "home",
+                  "sourcing",
+                  "products",
+                  "relationships",
+                  "settings",
+                ].includes(item.id),
             )
             .map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 className={`nav-item ${page === id ? "active" : ""}`}
+                aria-current={page === id ? "page" : undefined}
                 onClick={() => {
                   if (id === "sourcing") setSelected(null);
                   go(id);
@@ -1542,16 +1571,6 @@ export default function Workplace({
             </span>
           </div>
           <div className="topbar-actions">
-            {onOpenSettings && (
-              <button
-                className="advisor-toggle"
-                onClick={onOpenSettings}
-                aria-label="Open system settings"
-              >
-                <SlidersHorizontal size={16} />
-                <span>Settings</span>
-              </button>
-            )}
             <span className="mode-label">
               <i />
               {sample ? "Demo session" : "Your workplace"}
@@ -1560,7 +1579,7 @@ export default function Workplace({
               <ShieldCheck size={13} />
               {member.scope === "buyer" ? "Buyer" : "Supplier"}
             </span>
-            {connected && (
+            {connected && page !== "settings" && (
               <button
                 className={`advisor-toggle ${advisorOpen ? "active" : ""}`}
                 aria-label="Toggle Advisor"
@@ -1607,7 +1626,7 @@ export default function Workplace({
           <span>Good work starts with a little clarity.</span>
         </footer>
       </div>
-      {connected && advisorOpen && (
+      {connected && advisorOpen && page !== "settings" && (
         <aside className="advisor">
           <div className="advisor-heading">
             <div className="advisor-icon">
