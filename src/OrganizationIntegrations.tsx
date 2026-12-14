@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Plus, RefreshCw, LoaderCircle } from "lucide-react";
+import "./settings.css";
 import type {
   IntegrationActions,
   IntegrationUnit,
@@ -29,7 +31,10 @@ type CatalogProps = {
   data: IntegrationSettings;
   busy: boolean;
   actions: IntegrationActions;
-  change: (action: () => Promise<unknown>) => Promise<void>;
+  change: (
+    action: () => Promise<unknown>,
+    message?: string,
+  ) => Promise<boolean>;
 };
 export function SettingsPage({
   organizations,
@@ -53,27 +58,31 @@ export function SettingsPage({
     : (organizations[0]?.id ?? "");
   return (
     <section className="settings-page" aria-labelledby="settings-title">
-      <span className="entry-eyebrow">ORGANIZATION SETTINGS</span>
-      <h1 id="settings-title">Settings</h1>
-      <p>Manage OAuth2 clients and MCP connectors for each organization.</p>
+      <div className="page-heading">
+        <div className="eyebrow">ORGANIZATION SETTINGS</div>
+        <h1 id="settings-title">Settings</h1>
+        <p>Manage OAuth2 Clients and MCP Connectors for your organization.</p>
+      </div>
       {organizations.length ? (
         <>
-          <label>
-            Organization
-            <select
-              value={selected}
-              disabled={busy}
-              onChange={(e) => setOrganization(e.target.value)}
-            >
-              {organizations.map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <OrganizationIntegrations
             key={selected}
+            organizationSelector={
+              <label>
+                Organization
+                <select
+                  value={selected}
+                  disabled={busy}
+                  onChange={(e) => setOrganization(e.target.value)}
+                >
+                  {organizations.map((org) => (
+                    <option key={org.id} value={org.id}>
+                      {org.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            }
             organizationId={selected}
             actions={actions}
             onRefresh={onRefresh}
@@ -82,7 +91,7 @@ export function SettingsPage({
           />
         </>
       ) : (
-        <p className="workspace-notice">
+        <p className="form-notice">
           Only organization owners can configure connections. Create an
           organization under Your work, or ask its owner to manage these
           settings.
@@ -93,12 +102,14 @@ export function SettingsPage({
 }
 export default function OrganizationIntegrations({
   organizationId,
+  organizationSelector,
   actions,
   onRefresh,
   busy,
   setBusy,
 }: {
   organizationId: string;
+  organizationSelector?: ReactNode;
   actions: IntegrationActions;
   onRefresh: () => Promise<void>;
   busy: boolean;
@@ -107,33 +118,121 @@ export default function OrganizationIntegrations({
   const [data, setData] = useState<IntegrationSettings | null>(null);
   const [environment, setEnvironment] = useState<"production" | "staging">();
   const [error, setError] = useState("");
-  const [epoch, setEpoch] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [needsSync, setNeedsSync] = useState(false);
+  const readVersion = useRef(0),
+    mutationLock = useRef(false),
+    live = useRef(true);
   useEffect(() => {
-    let active = true;
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const version = ++readVersion.current;
     setData(null);
+    setError("");
+    setNotice("");
+    setNeedsSync(false);
+    setSyncing(false);
     actions
       .read(organizationId, environment)
       .then((d) => {
-        if (active) setData(d);
+        if (live.current && readVersion.current === version) setData(d);
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (live.current && readVersion.current === version)
+          setError(e.message);
       });
     return () => {
-      active = false;
+      readVersion.current++;
     };
-  }, [organizationId, environment, actions, epoch]);
-  async function change(action: () => Promise<unknown>) {
-    if (busy) return;
-    setBusy(true);
+  }, [organizationId, environment, actions]);
+  async function sync() {
+    if (mutationLock.current || syncing) return;
+    const version = ++readVersion.current;
+    setSyncing(true);
     setError("");
     try {
-      await action();
-      await onRefresh();
+      const latest = await actions.read(
+        organizationId,
+        data?.environment ?? environment,
+      );
+      if (live.current && readVersion.current === version) {
+        setData(latest);
+        setNeedsSync(false);
+      }
     } catch (e) {
-      setError((e as Error).message);
+      if (live.current && readVersion.current === version)
+        setError((e as Error).message);
     } finally {
-      setEpoch((e) => e + 1);
+      if (live.current && readVersion.current === version) setSyncing(false);
+    }
+  }
+  async function change(
+    action: () => Promise<unknown>,
+    message = "Changes saved.",
+  ) {
+    if (mutationLock.current || busy || syncing || needsSync || !data)
+      return false;
+    mutationLock.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const version = readVersion.current;
+    const current = () => live.current && readVersion.current === version;
+    try {
+      const result = await action();
+      if (!current()) return false;
+      const failedCheck =
+        result &&
+        typeof result === "object" &&
+        "state" in result &&
+        result.state === "error";
+      if (failedCheck) {
+        const code =
+          "error_code" in result && typeof result.error_code === "string"
+            ? result.error_code
+            : "connection_test_failed";
+        setError(errors[code] ?? "The connection check failed.");
+      } else setNotice(message);
+      // Read the authoritative list without removing mounted rows or other editors.
+      // This also includes server-side cascades and linked connector invalidation.
+      try {
+        const latest = await actions.read(organizationId, data.environment);
+        if (current()) {
+          setData(latest);
+          setNeedsSync(false);
+        }
+      } catch {
+        if (current()) {
+          setNeedsSync(true);
+          setError(
+            "The change was recorded, but the updated lists could not be loaded. Sync the lists to continue.",
+          );
+        }
+      }
+      // Workspace capabilities refresh independently; settings stay mounted.
+      if (current()) void onRefresh().catch(() => {});
+      return !failedCheck;
+    } catch (e) {
+      if (!current()) return false;
+      setError((e as Error).message);
+      // An interrupted registration may have a durable pending receipt.
+      try {
+        const latest = await actions.read(organizationId, data.environment);
+        if (current()) {
+          setData(latest);
+          setNeedsSync(false);
+        }
+      } catch {
+        if (current()) setNeedsSync(true);
+      }
+      return false;
+    } finally {
+      mutationLock.current = false;
       setBusy(false);
     }
   }
@@ -142,71 +241,90 @@ export default function OrganizationIntegrations({
       className="organization-integrations"
       aria-label="Organization connection settings"
     >
-      {error && (
-        <div className="error-banner" role="alert">
-          {error}
+      <div className="surface editor-form configuration-context-panel">
+        <div className="section-title">
+          <h2>Organization connections</h2>
           <button
-            className="text-button"
-            disabled={busy}
-            onClick={() => {
-              setError("");
-              setEpoch((e) => e + 1);
-            }}
+            className="soft-button"
+            type="button"
+            disabled={busy || syncing}
+            onClick={() => void sync()}
           >
-            Refresh settings
+            <RefreshCw size={15} className={syncing ? "spin" : undefined} />
+            {syncing ? "Syncing…" : "Sync lists"}
           </button>
         </div>
-      )}
-      {!data && !error && <p role="status">Loading settings…</p>}
-      {data && (
-        <>
-          <div className="configuration-context">
-            <p>
-              <strong>{data.organization.name}</strong> ·{" "}
-              {data.organization.code}
-            </p>
-            <button
-              className="text-button"
-              disabled={busy}
-              onClick={() => setEpoch((e) => e + 1)}
-            >
-              Refresh lists
-            </button>
-          </div>
-          <label>
-            Organization ID
-            <input readOnly value={data.organization.id} />
-          </label>
+        <div className="configuration-form-grid">
+          {organizationSelector}
           <label>
             Environment
             <select
-              disabled={busy}
-              value={data.environment}
-              onChange={(e) => {
-                setError("");
-                setEnvironment(e.target.value as "production" | "staging");
-              }}
+              disabled={busy || syncing || !data}
+              value={data?.environment ?? environment ?? "production"}
+              onChange={(e) =>
+                setEnvironment(e.target.value as "production" | "staging")
+              }
             >
               <option value="production">Production</option>
               <option value="staging">Staging</option>
             </select>
           </label>
-          <p>
-            The application uses {data.active_environment} connections.
-            Workspaces use the clients and connectors for their organization and
-            scope.
+        </div>
+        {data && (
+          <p className="configuration-metadata">
+            <span>
+              Organization ID <code>{data.organization.id}</code>
+            </span>
+            <span>Active environment · {data.active_environment}</span>
           </p>
+        )}
+      </div>
+      {error && (
+        <div className="error-banner" role="alert">
+          {error}
+          <button
+            className="text-button"
+            type="button"
+            disabled={busy || syncing}
+            onClick={() => void sync()}
+          >
+            Sync lists
+          </button>
+        </div>
+      )}
+      {notice && (
+        <p role="status" className="notice configuration-notice">
+          {notice}
+        </p>
+      )}
+      <div className="configuration-progress" role="status" aria-live="polite">
+        {busy ? (
+          <>
+            <LoaderCircle size={14} className="spin" />
+            Saving changes…
+          </>
+        ) : syncing ? (
+          "Syncing lists…"
+        ) : null}
+      </div>
+      {!data && !error && (
+        <p role="status" className="loading">
+          Loading settings…
+        </p>
+      )}
+      {data && (
+        <>
           {!data.available && (
-            <p className="workspace-notice">
+            <p className="form-notice">
               Connection setup is unavailable. Ask your administrator to enable
               the integration store.
             </p>
           )}
           <ConfigurationLists
-            key={`${data.environment}-${epoch}`}
+            key={data.environment}
             data={data}
             actions={actions}
-            busy={busy}
+            busy={busy || syncing || needsSync}
             change={change}
           />
         </>
@@ -256,25 +374,33 @@ function UnitActions({
   const { data, busy, actions, change } = props;
   const disabled = busy || !data.available;
   const act = (action: "test" | "enable" | "disable" | "activate") =>
-    change(() =>
-      actions.unitAction(data.organization.id, unit.id, action, {
-        environment: data.environment,
-        version: unit.version,
-      }),
+    change(
+      () =>
+        actions.unitAction(data.organization.id, unit.id, action, {
+          environment: data.environment,
+          version: unit.version,
+        }),
+      action === "test"
+        ? "Connection verified."
+        : action === "activate"
+          ? "MCP Connector activated."
+          : action === "disable"
+            ? "Connection disabled."
+            : "Connection enabled. Test it before use.",
     );
   const identifier =
     unit.kind === "oauth"
       ? (unit.client_id ?? `${roleName(unit.scope)} client`)
-      : (unit.name ?? "MCP connector");
+      : (unit.name ?? "MCP Connector");
   return (
     <div className="configuration-actions">
       <button
         className="soft-button"
         disabled={disabled}
         onClick={onEdit}
-        aria-label={`Update ${identifier}`}
+        aria-label={`Edit ${identifier}`}
       >
-        Update
+        Edit
       </button>
       <button
         className="text-button"
@@ -331,25 +457,30 @@ function DeleteConfirmation({
   return (
     <div className="settings-delete-confirm" role="alert">
       <strong>
-        Delete{" "}
-        {unit.kind === "oauth" ? "OAuth2 configuration" : "MCP connector"}?
+        Delete {unit.kind === "oauth" ? "OAuth2 Client" : "MCP Connector"}?
       </strong>
       <p>
         {unit.kind === "oauth"
-          ? `This removes the stored credential${linked.length ? " and its linked MCP connector" : ""} from Companion. The OAuth2 client on the Negotiator server must be revoked separately.`
-          : "This removes the MCP connector configuration from this organization."}
+          ? `This removes the stored credential${linked.length ? " and its linked MCP Connector" : ""} from Companion. Revoke the client on the Negotiator server separately to invalidate its tokens.`
+          : "This removes the MCP Connector configuration from this organization."}
       </p>
       <div className="workspace-actions">
         <button
           className="soft-button settings-delete"
           disabled={busy}
           onClick={() =>
-            void change(() =>
-              actions.deleteUnit(data.organization.id, unit.id, {
-                environment: data.environment,
-                version: unit.version,
-              }),
-            )
+            void change(
+              () =>
+                actions.deleteUnit(data.organization.id, unit.id, {
+                  environment: data.environment,
+                  version: unit.version,
+                }),
+              unit.kind === "oauth"
+                ? "OAuth2 Client deleted."
+                : "MCP Connector deleted.",
+            ).then((saved) => {
+              if (saved) onCancel();
+            })
           }
         >
           Confirm delete
@@ -367,20 +498,21 @@ function OAuthConfigurations(props: CatalogProps) {
   const availableScopes = roles.filter(
     (scope) => !clients.some((c) => c.scope === scope),
   );
-  const [editing, setEditing] = useState<IntegrationUnit | "new" | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<IntegrationUnit | null>(null);
+  const edited = data.units.find((u) => u.id === editing);
   return (
     <section
-      className="configuration-section"
+      className="configuration-section surface"
       aria-labelledby="oauth-configurations-title"
     >
       <div className="configuration-heading">
         <div>
           <h2 id="oauth-configurations-title">
-            OAuth2 configuration{" "}
+            OAuth2 Client{" "}
             <span className="configuration-count">{clients.length}</span>
           </h2>
-          <p>OAuth2 clients, scopes, token endpoints and connection status.</p>
+          <p>OAuth2 Clients, scopes, token endpoints and connection status.</p>
         </div>
         <button
           className="primary-button"
@@ -390,17 +522,18 @@ function OAuthConfigurations(props: CatalogProps) {
             setEditing("new");
           }}
         >
-          Add OAuth2 configuration
+          <Plus size={16} />
+          Add OAuth2 Client
         </button>
       </div>
       <div
         className="configuration-table-wrap"
         role="region"
-        aria-label="OAuth2 client list"
+        aria-label="OAuth2 Client list"
         tabIndex={0}
       >
         <table className="configuration-table">
-          <caption className="sr-only">OAuth2 client list</caption>
+          <caption className="sr-only">OAuth2 Client list</caption>
           <thead>
             <tr>
               <th scope="col">Client ID</th>
@@ -433,7 +566,7 @@ function OAuthConfigurations(props: CatalogProps) {
                       unit={unit}
                       onEdit={() => {
                         setDeleting(null);
-                        setEditing(unit);
+                        setEditing(unit.id);
                       }}
                       onDelete={() => {
                         setEditing(null);
@@ -446,7 +579,7 @@ function OAuthConfigurations(props: CatalogProps) {
             ) : (
               <tr>
                 <td colSpan={5} className="configuration-empty">
-                  No OAuth2 clients configured. Add a configuration to get
+                  No OAuth2 Clients configured. Add an OAuth2 Client to get
                   started.
                 </td>
               </tr>
@@ -456,8 +589,8 @@ function OAuthConfigurations(props: CatalogProps) {
       </div>
       {!availableScopes.length && (
         <p className="configuration-help">
-          Buyer and Supplier clients are configured. Update or delete an
-          existing client to replace its configuration.
+          Buyer and Supplier clients are configured. Edit or delete an existing
+          client to replace its configuration.
         </p>
       )}
       {deleting && (
@@ -467,11 +600,11 @@ function OAuthConfigurations(props: CatalogProps) {
           onCancel={() => setDeleting(null)}
         />
       )}
-      {editing && (
+      {editing && (editing === "new" || edited) && (
         <OAuthEditor
-          key={editing === "new" ? "new" : editing.id}
+          key={editing}
           {...props}
-          unit={editing === "new" ? undefined : editing}
+          unit={editing === "new" ? undefined : edited}
           availableScopes={availableScopes}
           onCancel={() => setEditing(null)}
         />
@@ -503,10 +636,8 @@ function OAuthEditor({
   );
   return (
     <form
-      className="configuration-editor integration-role"
-      aria-label={
-        unit ? "Update OAuth2 configuration" : "Add OAuth2 configuration"
-      }
+      className="configuration-editor editor-form"
+      aria-label={unit ? "Edit OAuth2 Client" : "Add OAuth2 Client"}
       onSubmit={(e) => {
         e.preventDefault();
         const entered = secret;
@@ -516,21 +647,23 @@ function OAuthEditor({
           version: unit?.version ?? 0,
           api_origin: origin,
         };
-        void change(() =>
-          mode === "register"
-            ? actions.registerOAuth(data.organization.id, scope, base)
-            : actions.saveOAuth(data.organization.id, scope, {
-                ...base,
-                ...(unit ? { id: unit.id } : {}),
-                client_id: clientId,
-                ...(entered ? { client_secret: entered } : {}),
-              }),
-        );
+        void change(
+          () =>
+            mode === "register"
+              ? actions.registerOAuth(data.organization.id, scope, base)
+              : actions.saveOAuth(data.organization.id, scope, {
+                  ...base,
+                  ...(unit ? { id: unit.id } : {}),
+                  client_id: clientId,
+                  ...(entered ? { client_secret: entered } : {}),
+                }),
+          unit ? "OAuth2 Client updated." : "OAuth2 Client added.",
+        ).then((saved) => {
+          if (saved) onCancel();
+        });
       }}
     >
-      <h3>
-        {unit ? "Update OAuth2 configuration" : "Add OAuth2 configuration"}
-      </h3>
+      <h3>{unit ? "Edit OAuth2 Client" : "Add OAuth2 Client"}</h3>
       <fieldset disabled={busy || !data.available}>
         <div className="configuration-form-grid">
           <label>
@@ -568,7 +701,7 @@ function OAuthEditor({
             </label>
           )}
           <label>
-            API origin
+            API URL
             <select
               value={origin}
               disabled={mode === "register" && !!unit}
@@ -617,10 +750,10 @@ function OAuthEditor({
         </div>
         <p>
           Client Credentials · HTTP Basic. Saving requires a new OAuth2 check
-          and a new check of linked MCP connectors.
+          and a new check of linked MCP Connectors.
         </p>
         {mode === "register" && !data.registration_available && (
-          <p className="workspace-notice">
+          <p className="form-notice">
             Automatic registration is unavailable. Ask your administrator to
             enable it, or use an existing client.
           </p>
@@ -634,10 +767,10 @@ function OAuthEditor({
             {mode === "register"
               ? unit
                 ? "Retry registration"
-                : "Register OAuth2 client"
+                : "Register OAuth2 Client"
               : unit
-                ? "Save OAuth2 changes"
-                : "Add OAuth2 configuration"}
+                ? "Save Client"
+                : "Add OAuth2 Client"}
           </button>
           <button className="text-button" type="button" onClick={onCancel}>
             Cancel
@@ -655,21 +788,22 @@ function McpConfigurations(props: CatalogProps) {
     (c) =>
       c.state === "verified" && !connectors.some((m) => m.scope === c.scope),
   );
-  const [editing, setEditing] = useState<IntegrationUnit | "new" | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<IntegrationUnit | null>(null);
+  const edited = data.units.find((u) => u.id === editing);
   return (
     <section
-      className="configuration-section"
+      className="configuration-section surface"
       aria-labelledby="mcp-configurations-title"
     >
       <div className="configuration-heading">
         <div>
           <h2 id="mcp-configurations-title">
-            MCP configuration{" "}
+            MCP Connector{" "}
             <span className="configuration-count">{connectors.length}</span>
           </h2>
           <p>
-            Connectors, server endpoints and their OAuth2 client associations.
+            Connectors, server endpoints and their OAuth2 Client associations.
           </p>
         </div>
         <button
@@ -680,22 +814,23 @@ function McpConfigurations(props: CatalogProps) {
             setEditing("new");
           }}
         >
-          Add MCP connector
+          <Plus size={16} />
+          Add MCP Connector
         </button>
       </div>
       <div
         className="configuration-table-wrap"
         role="region"
-        aria-label="MCP connector list"
+        aria-label="MCP Connector list"
         tabIndex={0}
       >
         <table className="configuration-table">
-          <caption className="sr-only">MCP connector list</caption>
+          <caption className="sr-only">MCP Connector list</caption>
           <thead>
             <tr>
               <th scope="col">Connector</th>
-              <th scope="col">Endpoint</th>
-              <th scope="col">OAuth2 client</th>
+              <th scope="col">MCP URL</th>
+              <th scope="col">OAuth2 Client</th>
               <th scope="col">Scope</th>
               <th scope="col">Status</th>
               <th scope="col">Actions</th>
@@ -710,7 +845,7 @@ function McpConfigurations(props: CatalogProps) {
                 return (
                   <tr key={unit.id}>
                     <td>
-                      <strong>{unit.name ?? "MCP connector"}</strong>
+                      <strong>{unit.name ?? "MCP Connector"}</strong>
                       {unit.server_info && (
                         <small>
                           {unit.server_info.name} · {unit.server_info.version}
@@ -749,7 +884,7 @@ function McpConfigurations(props: CatalogProps) {
                         oauth={oauth}
                         onEdit={() => {
                           setDeleting(null);
-                          setEditing(unit);
+                          setEditing(unit.id);
                         }}
                         onDelete={() => {
                           setEditing(null);
@@ -763,8 +898,8 @@ function McpConfigurations(props: CatalogProps) {
             ) : (
               <tr>
                 <td colSpan={6} className="configuration-empty">
-                  No MCP connectors configured. Add a connector after verifying
-                  an OAuth2 client.
+                  No MCP Connectors configured. Add a connector after verifying
+                  an OAuth2 Client.
                 </td>
               </tr>
             )}
@@ -774,8 +909,8 @@ function McpConfigurations(props: CatalogProps) {
       {!availableClients.length && (
         <p className="configuration-help">
           {clients.some((c) => c.state === "verified")
-            ? "Each verified scope already has a connector. Update or delete a connector to replace it."
-            : "Verify an OAuth2 client before adding an MCP connector."}
+            ? "Each verified scope already has a connector. Edit or delete a connector to replace it."
+            : "Verify an OAuth2 Client before adding an MCP Connector."}
         </p>
       )}
       {deleting && (
@@ -785,11 +920,11 @@ function McpConfigurations(props: CatalogProps) {
           onCancel={() => setDeleting(null)}
         />
       )}
-      {editing && (
+      {editing && (editing === "new" || edited) && (
         <McpEditor
-          key={editing === "new" ? "new" : editing.id}
+          key={editing}
           {...props}
-          unit={editing === "new" ? undefined : editing}
+          unit={editing === "new" ? undefined : edited}
           onCancel={() => setEditing(null)}
         />
       )}
@@ -823,27 +958,31 @@ function McpEditor({
   );
   return (
     <form
-      className="configuration-editor integration-role"
-      aria-label={unit ? "Update MCP connector" : "Add MCP connector"}
+      className="configuration-editor editor-form"
+      aria-label={unit ? "Edit MCP Connector" : "Add MCP Connector"}
       onSubmit={(e) => {
         e.preventDefault();
         if (!oauth) return;
-        void change(() =>
-          actions.saveConnector(data.organization.id, {
-            environment: data.environment,
-            scope: oauth.scope,
-            version: unit?.version ?? 0,
-            ...(unit ? { id: unit.id } : {}),
-            name,
-            mcp_endpoint: endpoint,
-          }),
-        );
+        void change(
+          () =>
+            actions.saveConnector(data.organization.id, {
+              environment: data.environment,
+              scope: oauth.scope,
+              version: unit?.version ?? 0,
+              ...(unit ? { id: unit.id } : {}),
+              name,
+              mcp_endpoint: endpoint,
+            }),
+          unit ? "MCP Connector updated." : "MCP Connector added.",
+        ).then((saved) => {
+          if (saved) onCancel();
+        });
       }}
     >
-      <h3>{unit ? "Update MCP connector" : "Add MCP connector"}</h3>
+      <h3>{unit ? "Edit MCP Connector" : "Add MCP Connector"}</h3>
       {!clients.length && (
-        <p className="workspace-notice">
-          Verify the linked OAuth2 client before saving this connector.
+        <p className="form-notice">
+          Verify the linked OAuth2 Client before saving this connector.
         </p>
       )}
       <fieldset disabled={busy || !data.available || !clients.length}>
@@ -858,7 +997,7 @@ function McpEditor({
             />
           </label>
           <label>
-            OAuth2 client
+            OAuth2 Client
             <select
               required
               value={oauthId}
@@ -870,7 +1009,7 @@ function McpEditor({
               }}
             >
               {!clients.length && (
-                <option value="">No verified OAuth2 client</option>
+                <option value="">No verified OAuth2 Client</option>
               )}
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -884,7 +1023,7 @@ function McpEditor({
             <input readOnly value={oauth?.scope ?? unit?.scope ?? ""} />
           </label>
           <label>
-            MCP endpoint
+            MCP URL
             <input
               required
               type="url"
@@ -900,7 +1039,7 @@ function McpEditor({
         </p>
         <div className="workspace-actions">
           <button className="primary-button" type="submit" disabled={!oauth}>
-            {unit ? "Save MCP changes" : "Add MCP connector"}
+            {unit ? "Save Connector" : "Add MCP Connector"}
           </button>
         </div>
       </fieldset>

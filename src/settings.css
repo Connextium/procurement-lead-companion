@@ -1,0 +1,252 @@
+/* Settings reuses the workplace typography, surfaces, forms and control classes. */
+.settings-page {
+  min-width: 0;
+  padding-bottom: 24px;
+}
+.settings-page .organization-integrations {
+  min-width: 0;
+}
+.settings-page .configuration-context-panel {
+  margin-top: 0;
+}
+.settings-page .configuration-context-panel .section-title {
+  margin-bottom: 0;
+  flex-wrap: wrap;
+}
+.settings-page .configuration-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.settings-page .editor-form fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.settings-page .editor-form label {
+  min-width: 0;
+}
+.settings-page .editor-form select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 12px;
+  margin-top: 8px;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.settings-page .editor-form input {
+  min-width: 0;
+  font-size: 0.875rem;
+}
+.settings-page input[readonly] {
+  background: #fafafa;
+  color: var(--muted);
+}
+.settings-page .configuration-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.settings-page .configuration-metadata code {
+  color: var(--ink);
+  margin-left: 6px;
+  overflow-wrap: anywhere;
+}
+.settings-page .configuration-notice {
+  margin: 14px 0;
+}
+.settings-page .configuration-progress {
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.settings-page .configuration-catalogs {
+  display: grid;
+  gap: 24px;
+}
+.settings-page .configuration-section {
+  min-width: 0;
+  margin: 0;
+}
+.settings-page .configuration-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.settings-page .configuration-heading h2 {
+  font-size: 1.05rem;
+  color: var(--ink);
+}
+.settings-page .configuration-heading p,
+.settings-page .configuration-help {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.65;
+}
+.settings-page .configuration-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 7px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--muted);
+  background: #fafafa;
+}
+.settings-page .configuration-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.settings-page .configuration-table-wrap:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.settings-page .configuration-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.8rem;
+}
+.settings-page .configuration-table th {
+  padding: 12px 14px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  background: #fafafa;
+  color: var(--muted);
+}
+.settings-page .configuration-table td {
+  padding: 16px 14px;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+.settings-page .configuration-table td small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+.settings-page .configuration-table code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.settings-page .configuration-endpoint {
+  min-width: 150px;
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+.settings-page .configuration-status {
+  min-width: 110px;
+  max-width: 190px;
+}
+.settings-page .configuration-status .workspace-access-tag {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 7px;
+  color: var(--ink);
+  background: #fafafa;
+  font-size: 0.72rem;
+}
+.settings-page .configuration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 150px;
+  max-width: 220px;
+}
+.settings-page .configuration-actions .soft-button,
+.settings-page .configuration-actions .text-button {
+  font-size: 0.75rem;
+  padding: 5px 8px;
+}
+.settings-page .configuration-empty {
+  text-align: center;
+  color: var(--muted);
+}
+.settings-page .configuration-table details {
+  margin-top: 10px;
+  max-width: 240px;
+}
+.settings-page .configuration-table details ul {
+  padding-left: 16px;
+}
+.settings-page .configuration-editor {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.settings-page .configuration-editor h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+.settings-page .configuration-editor fieldset > p {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.65;
+}
+.settings-page .workspace-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.settings-page .settings-delete {
+  color: #a15d56 !important;
+}
+.settings-page .settings-delete-confirm {
+  border: 1px solid #ead8d5;
+  background: #fcf8f7;
+  padding: 18px;
+  border-radius: 9px;
+  margin-top: 20px;
+  font-size: 0.85rem;
+}
+.settings-page .settings-delete-confirm p {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+@media (max-width: 760px) {
+  .settings-page .surface {
+    padding: 18px;
+  }
+  .settings-page .configuration-form-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .settings-page .configuration-heading {
+    align-items: flex-start;
+  }
+  .settings-page .configuration-heading > .primary-button {
+    width: 100%;
+  }
+  .settings-page .configuration-metadata {
+    flex-direction: column;
+    gap: 8px;
+  }
+}
