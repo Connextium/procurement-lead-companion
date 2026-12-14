@@ -89,3 +89,7 @@ One verified identity can have both Buyer and Supplier workspaces for the same o
 Apply `20261213000100_procurement_modules.sql` after the workspace migration. The implementation and boundaries are in [Procurement modules](PROCUREMENT_MODULES.md). Run `npm test` to exercise both SQL policy suites against PostgreSQL before applying to staging.
 
 To enable invitation email, configure `RESEND_API_KEY` and a verified `RELATIONSHIP_EMAIL_FROM` on the server. Without them, invitations are saved and clearly marked **Email not sent**. Confirm `APP_ORIGIN` is the deployed application origin. Verify invitation delivery and acceptance with separate Buyer and Supplier accounts before enabling it for customers.
+
+## Organization-owned OAuth2 and MCP settings
+
+Owners can configure separate Buyer and Supplier clients under **Your organizations → Integrations → Negotiator** after applying `20261214000100_organization_integrations.sql` and configuring the server-only integration store/encryption settings. See [Organization integrations](ORGANIZATION_INTEGRATIONS.md) for deployment order, credential provisioning, verification and legacy precedence. The backend's authenticated `/v1/integration/identity` endpoint must be deployed before connection tests can succeed.

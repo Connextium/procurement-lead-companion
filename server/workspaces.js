@@ -3,7 +3,11 @@ import { AppError } from "./contracts.js";
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
-const organizationCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,24}$/);
+const organizationCode = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9-]{2,24}$/);
 const scope = z.enum(["buyer", "supplier"]);
 const decision = z.enum(["approved", "declined"]);
 const requestStatus = z.enum(["pending", "approved", "declined"]);
@@ -110,7 +114,9 @@ export async function readWorktimeMember(client, key, configured) {
 
 export function registerWorkspaceRoutes(app) {
   app.post("/api/organizations", async (req, res) => {
-    const input = z.strictObject({ name, code: organizationCode }).parse(req.body);
+    const input = z
+      .strictObject({ name, code: organizationCode })
+      .parse(req.body);
     const organizationId = await rpc(req.authClient, "create_organization", {
       organization_name: input.name,
       organization_code: input.code,

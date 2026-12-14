@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 test("workspace and procurement database policies run against PostgreSQL", async () => {
   const db = new PGlite();
   try {
-    await db.exec(`create role anon; create role authenticated; create schema auth;
+    await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth;
       create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
       create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
       grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;`);
@@ -13,8 +13,10 @@ test("workspace and procurement database policies run against PostgreSQL", async
       "supabase/migrations/20261212000100_worktime_workspaces.sql",
       "supabase/migrations/20261213000100_procurement_modules.sql",
       "supabase/migrations/20261213000200_organization_codes.sql",
+      "supabase/migrations/20261214000100_organization_integrations.sql",
       "supabase/tests/workspaces.sql",
       "supabase/tests/procurement.sql",
+      "supabase/tests/organization-integrations.sql",
     ])
       await db.exec(
         await readFile(new URL(`../${path}`, import.meta.url), "utf8"),

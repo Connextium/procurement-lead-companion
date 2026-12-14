@@ -301,6 +301,7 @@ export default function Entry() {
               ? undefined
               : {
                   actions: liveAdapter.workspaceActions,
+                  integrations: liveAdapter.integrationActions,
                   refresh: refreshLiveSession,
                 }
           }
@@ -610,7 +611,11 @@ function WorkspaceChooser({
   onChoose: (key: string) => void;
   onSignOut: () => void;
   error: string;
-  management?: { actions: WorkspaceActions; refresh: () => Promise<void> };
+  management?: {
+    actions: WorkspaceActions;
+    integrations: import("./types").IntegrationActions;
+    refresh: () => Promise<void>;
+  };
 }) {
   const spaces = ownedWorkspaces(session.memberships);
   const [task, setTask] = useState<WorkspaceTask | null>(null);
@@ -646,6 +651,7 @@ function WorkspaceChooser({
         <WorkspaceManagement
           directory={directory}
           actions={management.actions}
+          integrations={management.integrations}
           refresh={management.refresh}
           task={task}
           onTask={setTask}

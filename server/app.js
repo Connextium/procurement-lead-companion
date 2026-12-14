@@ -18,6 +18,7 @@ import {
   idempotencySchema,
 } from "./contracts.js";
 import { registerProcurementRoutes, procurementRpc } from "./procurement.js";
+import { createOrganizationIntegrations } from "./organization-integrations.js";
 import { createNegotiator } from "./negotiator.js";
 import { answerAdvisor } from "./advisor.js";
 import { createAgentGateway, loadConfiguredAgents } from "./agents.js";
@@ -34,6 +35,8 @@ export function createWorkspaceApp({
   authFactory,
   negotiator: injectedNegotiator,
   serveStatic = true,
+  integrationStore,
+  integrationLookup,
 } = {}) {
   const origin = safeOrigin(env.APP_ORIGIN ?? "http://localhost:3100", true);
   const apiOrigin = safeOrigin(
@@ -47,9 +50,17 @@ export function createWorkspaceApp({
     JSON.parse(env.WORKSPACE_INTEGRATIONS_JSON ?? "{}"),
   );
   const integrationConfigured = (key) => Object.hasOwn(integrations, key);
-  const negotiator =
+  const legacyNegotiator =
     injectedNegotiator ??
     createNegotiator({ origin: apiOrigin, integrations, fetcher });
+  const organizationIntegrations = createOrganizationIntegrations({
+    env,
+    fetcher,
+    legacy: legacyNegotiator,
+    serviceClient: integrationStore,
+    lookup: integrationLookup,
+  });
+  const negotiator = organizationIntegrations.negotiator;
   const gateway = createAgentGateway({
     definitions: loadConfiguredAgents(env),
     negotiator,
@@ -187,10 +198,13 @@ export function createWorkspaceApp({
       });
     const managed = await readWorktimeDirectory(client);
     const legacy = members[data.user.id] ?? [];
-    const managedMemberships =
-      managed?.workspaces.map((space) =>
-        worktimeMember(space, integrationConfigured),
-      ) ?? [];
+    const managedMemberships = await Promise.all(
+      (managed?.workspaces ?? []).map((space) =>
+        organizationIntegrations.attach(
+          worktimeMember(space, integrationConfigured),
+        ),
+      ),
+    );
     res.json({
       user: {
         id: data.user.id,
@@ -264,13 +278,16 @@ export function createWorkspaceApp({
     next();
   });
   registerWorkspaceRoutes(app);
+  organizationIntegrations.register(app);
   app.use("/api", async (req, res, next) => {
     const key = req.get("X-Workspace");
     const legacy = members[req.userId] ?? [];
     const member =
       legacy.find((space) => space.key === key) ??
       (await readWorktimeMember(req.authClient, key, integrationConfigured));
-    req.workspaceMember = member ?? authorizeMember(members, req.userId, key);
+    req.workspaceMember = await organizationIntegrations.attach(
+      member ?? authorizeMember(members, req.userId, key),
+    );
     next();
   });
   registerProcurementRoutes(app, { negotiator, env, fetcher, origin });

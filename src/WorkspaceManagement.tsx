@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Building2, DoorOpen, Plus, RefreshCw } from "lucide-react";
-import type { Scope, WorkspaceActions, WorkspaceDirectory } from "./types";
+import OrganizationIntegrations from "./OrganizationIntegrations";
+import type {
+  IntegrationActions,
+  Scope,
+  WorkspaceActions,
+  WorkspaceDirectory,
+} from "./types";
 
 export type WorkspaceTask =
   | { kind: "organization" | "workspace" | "organizationRequest" | "request" }
@@ -29,13 +35,16 @@ export default function WorkspaceManagement({
   task,
   onTask,
   refresh,
+  integrations,
 }: {
   directory: WorkspaceDirectory;
+  integrations: IntegrationActions;
   actions: WorkspaceActions;
   task: WorkspaceTask | null;
   onTask: (task: WorkspaceTask | null) => void;
   refresh: () => Promise<void>;
 }) {
+  const [integrationOrg, setIntegrationOrg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -277,6 +286,15 @@ export default function WorkspaceManagement({
           </fieldset>
         </form>
       )}
+      {integrationOrg && (
+        <OrganizationIntegrations
+          key={integrationOrg}
+          organizationId={integrationOrg}
+          actions={integrations}
+          onRefresh={refresh}
+          onClose={() => setIntegrationOrg(null)}
+        />
+      )}
       {ownedOrganizations.length > 0 && (
         <details className="workspace-requests">
           <summary>Your organizations</summary>
@@ -284,6 +302,12 @@ export default function WorkspaceManagement({
             {ownedOrganizations.map((organization) => (
               <li key={organization.id}>
                 <strong>{organization.name}</strong>
+                <button
+                  className="soft-button"
+                  onClick={() => setIntegrationOrg(organization.id)}
+                >
+                  Integrations → Negotiator
+                </button>
                 <span>
                   Organization code <code>{organization.code}</code>
                 </span>

@@ -53,3 +53,7 @@ New authentication mechanisms belong in the gateway credential resolver and tran
 The existing buyer submit, supplier quote and human decision actions use validated application forms and the existing REST API. Advisor has no access to these write tools. Decision requests forward the same UUID idempotency key on retries.
 
 A future agent that changes ERP, SRM, CRM, orders or payments needs a separate typed action adapter. That adapter must validate a proposed action, show the exact payload and effect to the user, bind approval to the action hash, recheck membership and state, and submit with idempotency and an audit record. Adding a write tool to `read_tools` does not implement this approval flow and will not enable tools whose annotations declare them as mutations.
+
+## Organization-owned Negotiator connection
+
+The built-in Negotiator adapter can resolve OAuth2 credentials from the [organization integration store](ORGANIZATION_INTEGRATIONS.md). Buyer and Supplier workspaces inherit their organization's separately verified connection. OAuth verification enables REST operations; MCP verification enables the built-in MCP catalog and approves the read-only result tool. A disabled/unverified managed connection prevents fallback to an older workspace credential. External-agent manifests remain operator-managed, preserving the existing modular registry and transport boundary for future provider adapters.
