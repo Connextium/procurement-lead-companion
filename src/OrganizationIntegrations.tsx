@@ -6,23 +6,30 @@ import type {
   Scope,
 } from "./types";
 
+const roles: Scope[] = ["buyer", "supplier"];
+const roleName = (scope: Scope) => (scope === "buyer" ? "Buyer" : "Supplier");
 const labels: Record<IntegrationUnit["state"], string> = {
-  pending: "Registration pending — retry to recover",
-  configured: "Configured — test next",
+  pending: "Registration pending",
+  configured: "Configured",
   verified: "Verified",
   disabled: "Disabled",
-  error: "Connection check failed",
+  error: "Check failed",
 };
 const errors: Record<string, string> = {
   organization_mismatch:
-    "The credential does not match this organization and role.",
+    "The credential does not match this organization and scope.",
   integration_auth_failed:
-    "Client authentication failed. Check the backend registration.",
-  integration_scope_mismatch: "The client is not permitted for this role.",
+    "Client authentication failed. Check the client ID and secret.",
+  integration_scope_mismatch: "The client is not permitted for this scope.",
   mcp_read_tool_missing: "The expected read-only result tool is unavailable.",
-  connection_test_failed:
-    "Check the endpoint and backend configuration, then test again.",
+  connection_test_failed: "Check the endpoint and credential, then test again.",
   endpoint_not_allowed: "The endpoint is not an approved public destination.",
+};
+type CatalogProps = {
+  data: IntegrationSettings;
+  busy: boolean;
+  actions: IntegrationActions;
+  change: (action: () => Promise<unknown>) => Promise<void>;
 };
 export function SettingsPage({
   organizations,
@@ -48,10 +55,7 @@ export function SettingsPage({
     <section className="settings-page" aria-labelledby="settings-title">
       <span className="entry-eyebrow">ORGANIZATION SETTINGS</span>
       <h1 id="settings-title">Settings</h1>
-      <p>
-        Manage OAuth2 registrations and MCP connectors for each organization.
-        Buyer and Supplier use separate credentials and connectors.
-      </p>
+      <p>Manage OAuth2 clients and MCP connectors for each organization.</p>
       {organizations.length ? (
         <>
           <label>
@@ -136,9 +140,8 @@ export default function OrganizationIntegrations({
   return (
     <section
       className="organization-integrations"
-      aria-label="Negotiator integration settings"
+      aria-label="Organization connection settings"
     >
-      <h3>Negotiator connections</h3>
       {error && (
         <div className="error-banner" role="alert">
           {error}
@@ -157,9 +160,19 @@ export default function OrganizationIntegrations({
       {!data && !error && <p role="status">Loading settings…</p>}
       {data && (
         <>
-          <p>
-            <strong>{data.organization.name}</strong> · {data.organization.code}
-          </p>
+          <div className="configuration-context">
+            <p>
+              <strong>{data.organization.name}</strong> ·{" "}
+              {data.organization.code}
+            </p>
+            <button
+              className="text-button"
+              disabled={busy}
+              onClick={() => setEpoch((e) => e + 1)}
+            >
+              Refresh lists
+            </button>
+          </div>
           <label>
             Organization ID
             <input readOnly value={data.organization.id} />
@@ -180,8 +193,8 @@ export default function OrganizationIntegrations({
           </label>
           <p>
             The application uses {data.active_environment} connections.
-            Workspaces inherit the configuration for their organization and
-            role.
+            Workspaces use the clients and connectors for their organization and
+            scope.
           </p>
           {!data.available && (
             <p className="workspace-notice">
@@ -189,430 +202,716 @@ export default function OrganizationIntegrations({
               the integration store.
             </p>
           )}
-          {data.available && !data.registration_available && (
-            <p className="workspace-notice">
-              Automatic registration is unavailable. Ask your administrator to
-              enable it.
-            </p>
-          )}
-          {(["buyer", "supplier"] as Scope[]).map((scope) => (
-            <RoleUnits
-              key={`${data.environment}-${scope}-${epoch}`}
-              scope={scope}
-              data={data}
-              busy={busy}
-              change={change}
-              actions={actions}
-            />
-          ))}
+          <ConfigurationLists
+            key={`${data.environment}-${epoch}`}
+            data={data}
+            actions={actions}
+            busy={busy}
+            change={change}
+          />
         </>
       )}
     </section>
   );
 }
-function RoleUnits({
-  scope,
-  data,
-  busy,
-  change,
-  actions,
-}: {
-  scope: Scope;
-  data: IntegrationSettings;
-  busy: boolean;
-  change: (action: () => Promise<unknown>) => Promise<void>;
-  actions: IntegrationActions;
+/** Type-based catalogs share organization/environment selection and keep CRUD independent. */
+export function ConfigurationLists(props: CatalogProps) {
+  return (
+    <div className="configuration-catalogs">
+      <OAuthConfigurations {...props} />
+      <McpConfigurations {...props} />
+    </div>
+  );
+}
+function UnitStatus({ unit }: { unit: IntegrationUnit }) {
+  return (
+    <div className="configuration-status">
+      <span className="workspace-access-tag">
+        {labels[unit.state]}
+        {unit.is_primary ? " · Active" : ""}
+      </span>
+      {unit.error_code && (
+        <small className="settings-delete">
+          {errors[unit.error_code] ?? "Another successful check is required."}
+        </small>
+      )}
+      {unit.checked_at && (
+        <small>Checked {new Date(unit.checked_at).toLocaleString()}</small>
+      )}
+    </div>
+  );
+}
+function UnitActions({
+  unit,
+  oauth,
+  onEdit,
+  onDelete,
+  ...props
+}: CatalogProps & {
+  unit: IntegrationUnit;
+  oauth?: IntegrationUnit;
+  onEdit: () => void;
+  onDelete: () => void;
 }) {
-  const oauth = data.units.find((u) => u.scope === scope && u.kind === "oauth");
-  const connector = data.units.find(
-    (u) => u.scope === scope && u.kind === "mcp",
-  );
-  const label = scope === "buyer" ? "Buyer" : "Supplier";
-  const [origin, setOrigin] = useState(
-    oauth?.api_origin ?? data.allowed_origins[0] ?? "",
-  );
-  const [clientId, setClientId] = useState(oauth?.client_id ?? "");
-  const [secret, setSecret] = useState("");
-  const [editingOAuth, setEditingOAuth] = useState(false);
-  const [deleting, setDeleting] = useState<IntegrationUnit | null>(null);
-  const [name, setName] = useState(connector?.name ?? `${label} MCP`);
-  const [endpoint, setEndpoint] = useState(
-    connector?.mcp_endpoint ?? `${origin}/mcp`,
-  );
-  const base = { environment: data.environment };
-  const act = (
-    unit: IntegrationUnit,
-    action: "test" | "disable" | "enable" | "activate",
-  ) =>
+  const { data, busy, actions, change } = props;
+  const disabled = busy || !data.available;
+  const act = (action: "test" | "enable" | "disable" | "activate") =>
     change(() =>
       actions.unitAction(data.organization.id, unit.id, action, {
-        ...base,
+        environment: data.environment,
         version: unit.version,
       }),
     );
-  function state(unit?: IntegrationUnit) {
-    return (
-      <>
-        <p className="workspace-access-tag">
-          {unit
-            ? `${labels[unit.state]}${unit.is_primary ? " · Active" : ""}`
-            : "Not configured"}
-        </p>
-        {unit?.error_code && (
-          <p className="error-banner" role="alert">
-            {errors[unit.error_code] ??
-              "This unit needs another successful check."}
-          </p>
-        )}
-        {unit?.checked_at && (
-          <small>
-            Last checked {new Date(unit.checked_at).toLocaleString()}
-          </small>
-        )}
-      </>
-    );
-  }
-  function controls(unit: IntegrationUnit) {
-    return (
+  const identifier =
+    unit.kind === "oauth"
+      ? (unit.client_id ?? `${roleName(unit.scope)} client`)
+      : (unit.name ?? "MCP connector");
+  return (
+    <div className="configuration-actions">
+      <button
+        className="soft-button"
+        disabled={disabled}
+        onClick={onEdit}
+        aria-label={`Update ${identifier}`}
+      >
+        Update
+      </button>
+      <button
+        className="text-button"
+        disabled={
+          disabled ||
+          unit.state === "disabled" ||
+          unit.state === "pending" ||
+          (unit.kind === "mcp" && oauth?.state !== "verified")
+        }
+        onClick={() => void act("test")}
+      >
+        {unit.kind === "oauth" ? "Test OAuth2" : "Test MCP"}
+      </button>
+      <button
+        className="text-button"
+        disabled={disabled || unit.state === "pending"}
+        onClick={() =>
+          void act(unit.state === "disabled" ? "enable" : "disable")
+        }
+      >
+        {unit.state === "disabled" ? "Enable" : "Disable"}
+      </button>
+      {unit.kind === "mcp" && !unit.is_primary && (
+        <button
+          className="text-button"
+          disabled={
+            disabled || unit.state !== "verified" || oauth?.state !== "verified"
+          }
+          onClick={() => void act("activate")}
+        >
+          Activate
+        </button>
+      )}
+      <button
+        className="text-button settings-delete"
+        disabled={disabled}
+        onClick={onDelete}
+        aria-label={`Delete ${identifier}`}
+      >
+        Delete
+      </button>
+    </div>
+  );
+}
+function DeleteConfirmation({
+  unit,
+  onCancel,
+  ...props
+}: CatalogProps & { unit: IntegrationUnit; onCancel: () => void }) {
+  const { data, busy, change, actions } = props;
+  const linked = data.units.filter(
+    (u) => u.kind === "mcp" && u.oauth_id === unit.id,
+  );
+  return (
+    <div className="settings-delete-confirm" role="alert">
+      <strong>
+        Delete{" "}
+        {unit.kind === "oauth" ? "OAuth2 configuration" : "MCP connector"}?
+      </strong>
+      <p>
+        {unit.kind === "oauth"
+          ? `This removes the stored credential${linked.length ? " and its linked MCP connector" : ""} from Companion. The OAuth2 client on the Negotiator server must be revoked separately.`
+          : "This removes the MCP connector configuration from this organization."}
+      </p>
       <div className="workspace-actions">
         <button
-          type="button"
-          className="soft-button"
-          disabled={
-            busy ||
-            !data.available ||
-            unit.state === "pending" ||
-            unit.state === "disabled" ||
-            (unit.kind === "mcp" && oauth?.state !== "verified")
-          }
-          onClick={() => void act(unit, "test")}
-        >
-          {unit.kind === "oauth" ? "Test OAuth2" : "Test MCP / Discover tools"}
-        </button>
-        <button
-          type="button"
-          className="text-button"
-          disabled={busy || !data.available || unit.state === "pending"}
+          className="soft-button settings-delete"
+          disabled={busy}
           onClick={() =>
-            void act(unit, unit.state === "disabled" ? "enable" : "disable")
+            void change(() =>
+              actions.deleteUnit(data.organization.id, unit.id, {
+                environment: data.environment,
+                version: unit.version,
+              }),
+            )
           }
         >
-          {unit.state === "disabled" ? "Enable" : "Disable"}
+          Confirm delete
         </button>
-        {unit.kind === "mcp" && (
-          <button
-            type="button"
-            className="soft-button"
-            disabled={
-              busy ||
-              !data.available ||
-              unit.state !== "verified" ||
-              oauth?.state !== "verified" ||
-              unit.is_primary
-            }
-            onClick={() => void act(unit, "activate")}
-          >
-            {unit.is_primary ? "Active connector" : "Activate connector"}
-          </button>
-        )}
-        <button
-          type="button"
-          className="text-button settings-delete"
-          disabled={busy || !data.available}
-          onClick={() => setDeleting(unit)}
-        >
-          Delete{" "}
-          {unit.kind === "oauth" ? "OAuth2 configuration" : "MCP connector"}
+        <button className="text-button" disabled={busy} onClick={onCancel}>
+          Cancel
         </button>
       </div>
-    );
-  }
+    </div>
+  );
+}
+function OAuthConfigurations(props: CatalogProps) {
+  const { data, busy } = props;
+  const clients = data.units.filter((u) => u.kind === "oauth");
+  const availableScopes = roles.filter(
+    (scope) => !clients.some((c) => c.scope === scope),
+  );
+  const [editing, setEditing] = useState<IntegrationUnit | "new" | null>(null);
+  const [deleting, setDeleting] = useState<IntegrationUnit | null>(null);
   return (
-    <section className="integration-role-section" aria-label={`${label} setup`}>
-      <h3>{label}</h3>
-      {deleting && (
-        <div className="settings-delete-confirm" role="alert">
-          <strong>
-            Delete {label}{" "}
-            {deleting.kind === "oauth"
-              ? "OAuth2 configuration"
-              : "MCP connector"}
-            ?
-          </strong>
-          <p>
-            {deleting.kind === "oauth"
-              ? `This removes the stored credential and the linked ${label} MCP connector from Companion. The OAuth2 client on the Negotiator server must be revoked separately.`
-              : "This removes the MCP connector configuration from this organization."}
-          </p>
-          <div className="workspace-actions">
-            <button
-              type="button"
-              className="soft-button settings-delete"
-              disabled={busy}
-              onClick={() =>
-                void change(() =>
-                  actions.deleteUnit(data.organization.id, deleting.id, {
-                    ...base,
-                    version: deleting.version,
-                  }),
-                )
-              }
-            >
-              Confirm delete
-            </button>
-            <button
-              type="button"
-              className="text-button"
-              disabled={busy}
-              onClick={() => setDeleting(null)}
-            >
-              Cancel
-            </button>
-          </div>
+    <section
+      className="configuration-section"
+      aria-labelledby="oauth-configurations-title"
+    >
+      <div className="configuration-heading">
+        <div>
+          <h2 id="oauth-configurations-title">
+            OAuth2 configuration{" "}
+            <span className="configuration-count">{clients.length}</span>
+          </h2>
+          <p>OAuth2 clients, scopes, token endpoints and connection status.</p>
         </div>
+        <button
+          className="primary-button"
+          disabled={busy || !data.available || !availableScopes.length}
+          onClick={() => {
+            setDeleting(null);
+            setEditing("new");
+          }}
+        >
+          Add OAuth2 configuration
+        </button>
+      </div>
+      <div
+        className="configuration-table-wrap"
+        role="region"
+        aria-label="OAuth2 client list"
+        tabIndex={0}
+      >
+        <table className="configuration-table">
+          <caption className="sr-only">OAuth2 client list</caption>
+          <thead>
+            <tr>
+              <th scope="col">Client ID</th>
+              <th scope="col">Scope</th>
+              <th scope="col">Token URL</th>
+              <th scope="col">Status</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {clients.length ? (
+              clients.map((unit) => (
+                <tr key={unit.id}>
+                  <td>
+                    <code>{unit.client_id ?? "Registration pending"}</code>
+                    <small>
+                      {unit.has_secret ? "Secret stored" : "Credential pending"}
+                    </small>
+                  </td>
+                  <td>{unit.scope}</td>
+                  <td className="configuration-endpoint">
+                    {unit.token_url ?? "—"}
+                  </td>
+                  <td>
+                    <UnitStatus unit={unit} />
+                  </td>
+                  <td>
+                    <UnitActions
+                      {...props}
+                      unit={unit}
+                      onEdit={() => {
+                        setDeleting(null);
+                        setEditing(unit);
+                      }}
+                      onDelete={() => {
+                        setEditing(null);
+                        setDeleting(unit);
+                      }}
+                    />
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={5} className="configuration-empty">
+                  No OAuth2 clients configured. Add a configuration to get
+                  started.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {!availableScopes.length && (
+        <p className="configuration-help">
+          Buyer and Supplier clients are configured. Update or delete an
+          existing client to replace its configuration.
+        </p>
       )}
-      <div className="integration-unit-grid">
-        <article className="integration-role">
-          <h4>{label} OAuth2</h4>
-          {state(oauth)}
-          <p>Dedicated {scope} scope · Client Credentials · HTTP Basic</p>
-          {(!oauth || oauth.state === "pending") && !editingOAuth && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void change(() =>
-                  actions.registerOAuth(data.organization.id, scope, {
-                    ...base,
-                    version: oauth?.version ?? 0,
-                    api_origin: origin,
-                  }),
-                );
-              }}
+      {deleting && (
+        <DeleteConfirmation
+          {...props}
+          unit={deleting}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
+      {editing && (
+        <OAuthEditor
+          key={editing === "new" ? "new" : editing.id}
+          {...props}
+          unit={editing === "new" ? undefined : editing}
+          availableScopes={availableScopes}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+    </section>
+  );
+}
+function OAuthEditor({
+  unit,
+  availableScopes,
+  onCancel,
+  ...props
+}: CatalogProps & {
+  unit?: IntegrationUnit;
+  availableScopes: Scope[];
+  onCancel: () => void;
+}) {
+  const { data, busy, change, actions } = props;
+  const [scope, setScope] = useState<Scope>(
+    unit?.scope ?? availableScopes[0] ?? "buyer",
+  );
+  const [origin, setOrigin] = useState(
+    unit?.api_origin ?? data.allowed_origins[0] ?? "",
+  );
+  const [clientId, setClientId] = useState(unit?.client_id ?? "");
+  const [secret, setSecret] = useState("");
+  const [mode, setMode] = useState<"existing" | "register">(
+    unit?.state === "pending" ? "register" : "existing",
+  );
+  return (
+    <form
+      className="configuration-editor integration-role"
+      aria-label={
+        unit ? "Update OAuth2 configuration" : "Add OAuth2 configuration"
+      }
+      onSubmit={(e) => {
+        e.preventDefault();
+        const entered = secret;
+        setSecret("");
+        const base = {
+          environment: data.environment,
+          version: unit?.version ?? 0,
+          api_origin: origin,
+        };
+        void change(() =>
+          mode === "register"
+            ? actions.registerOAuth(data.organization.id, scope, base)
+            : actions.saveOAuth(data.organization.id, scope, {
+                ...base,
+                ...(unit ? { id: unit.id } : {}),
+                client_id: clientId,
+                ...(entered ? { client_secret: entered } : {}),
+              }),
+        );
+      }}
+    >
+      <h3>
+        {unit ? "Update OAuth2 configuration" : "Add OAuth2 configuration"}
+      </h3>
+      <fieldset disabled={busy || !data.available}>
+        <div className="configuration-form-grid">
+          <label>
+            Scope
+            <select
+              disabled={!!unit}
+              value={scope}
+              onChange={(e) => setScope(e.target.value as Scope)}
             >
-              <fieldset
-                disabled={
-                  busy || !data.available || !data.registration_available
-                }
+              {(unit ? [unit.scope] : availableScopes).map((s) => (
+                <option key={s} value={s}>
+                  {roleName(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!unit?.client_id && (
+            <label>
+              Setup method
+              <select
+                value={mode}
+                onChange={(e) => {
+                  setSecret("");
+                  setMode(e.target.value as "existing" | "register");
+                }}
               >
-                <label>
-                  API origin
-                  <select
-                    value={origin}
-                    disabled={!!oauth}
-                    onChange={(e) => {
-                      setOrigin(e.target.value);
-                      setEndpoint(`${e.target.value}/mcp`);
-                    }}
-                  >
-                    {data.allowed_origins.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="primary-button" type="submit">
-                  {oauth
-                    ? "Retry registration"
-                    : `Add ${label} OAuth2 registration`}
-                </button>
-              </fieldset>
-            </form>
+                <option value="existing">Use existing client</option>
+                <option
+                  value="register"
+                  disabled={!data.registration_available}
+                >
+                  Register with Negotiator
+                </option>
+              </select>
+            </label>
           )}
-          {!editingOAuth && (
+          <label>
+            API origin
+            <select
+              value={origin}
+              disabled={mode === "register" && !!unit}
+              onChange={(e) => setOrigin(e.target.value)}
+            >
+              {data.allowed_origins.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Token URL
+            <input readOnly value={`${origin}/oauth2/token`} />
+          </label>
+          {mode === "existing" && (
             <>
-              {oauth?.client_id && (
-                <>
-                  <label>
-                    Client ID
-                    <input readOnly value={oauth.client_id} />
-                  </label>
-                  <label>
-                    Token URL
-                    <input readOnly value={oauth.token_url ?? ""} />
-                  </label>
-                  <p>
-                    {oauth.has_secret
-                      ? "Client secret is stored securely."
-                      : "Registration is incomplete."}
-                  </p>
-                </>
-              )}
-              <button
-                type="button"
-                className="soft-button"
-                disabled={busy || !data.available}
-                onClick={() => setEditingOAuth(true)}
-              >
-                {oauth ? "Update OAuth2" : "Add existing OAuth2 client"}
-              </button>
+              <label>
+                Client ID
+                <input
+                  required
+                  maxLength={200}
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                />
+              </label>
+              <label>
+                {unit?.has_secret ? "Replace client secret" : "Client secret"}
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  maxLength={8000}
+                  value={secret}
+                  required={!unit?.has_secret || clientId !== unit.client_id}
+                  placeholder={
+                    unit?.has_secret
+                      ? "Leave blank to retain the stored secret"
+                      : "Enter the issued client secret"
+                  }
+                  onChange={(e) => setSecret(e.target.value)}
+                />
+              </label>
             </>
           )}
-          {editingOAuth && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const entered = secret;
-                setSecret("");
-                void change(() =>
-                  actions.saveOAuth(data.organization.id, scope, {
-                    ...base,
-                    version: oauth?.version ?? 0,
-                    ...(oauth ? { id: oauth.id } : {}),
-                    api_origin: origin,
-                    client_id: clientId,
-                    ...(entered ? { client_secret: entered } : {}),
-                  }),
+        </div>
+        <p>
+          Client Credentials · HTTP Basic. Saving requires a new OAuth2 check
+          and a new check of linked MCP connectors.
+        </p>
+        {mode === "register" && !data.registration_available && (
+          <p className="workspace-notice">
+            Automatic registration is unavailable. Ask your administrator to
+            enable it, or use an existing client.
+          </p>
+        )}
+        <div className="workspace-actions">
+          <button
+            className="primary-button"
+            type="submit"
+            disabled={mode === "register" && !data.registration_available}
+          >
+            {mode === "register"
+              ? unit
+                ? "Retry registration"
+                : "Register OAuth2 client"
+              : unit
+                ? "Save OAuth2 changes"
+                : "Add OAuth2 configuration"}
+          </button>
+          <button className="text-button" type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+function McpConfigurations(props: CatalogProps) {
+  const { data, busy } = props;
+  const connectors = data.units.filter((u) => u.kind === "mcp");
+  const clients = data.units.filter((u) => u.kind === "oauth");
+  const availableClients = clients.filter(
+    (c) =>
+      c.state === "verified" && !connectors.some((m) => m.scope === c.scope),
+  );
+  const [editing, setEditing] = useState<IntegrationUnit | "new" | null>(null);
+  const [deleting, setDeleting] = useState<IntegrationUnit | null>(null);
+  return (
+    <section
+      className="configuration-section"
+      aria-labelledby="mcp-configurations-title"
+    >
+      <div className="configuration-heading">
+        <div>
+          <h2 id="mcp-configurations-title">
+            MCP configuration{" "}
+            <span className="configuration-count">{connectors.length}</span>
+          </h2>
+          <p>
+            Connectors, server endpoints and their OAuth2 client associations.
+          </p>
+        </div>
+        <button
+          className="primary-button"
+          disabled={busy || !data.available || !availableClients.length}
+          onClick={() => {
+            setDeleting(null);
+            setEditing("new");
+          }}
+        >
+          Add MCP connector
+        </button>
+      </div>
+      <div
+        className="configuration-table-wrap"
+        role="region"
+        aria-label="MCP connector list"
+        tabIndex={0}
+      >
+        <table className="configuration-table">
+          <caption className="sr-only">MCP connector list</caption>
+          <thead>
+            <tr>
+              <th scope="col">Connector</th>
+              <th scope="col">Endpoint</th>
+              <th scope="col">OAuth2 client</th>
+              <th scope="col">Scope</th>
+              <th scope="col">Status</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {connectors.length ? (
+              connectors.map((unit) => {
+                const oauth = clients.find(
+                  (c) => c.id === unit.oauth_id && c.scope === unit.scope,
                 );
+                return (
+                  <tr key={unit.id}>
+                    <td>
+                      <strong>{unit.name ?? "MCP connector"}</strong>
+                      {unit.server_info && (
+                        <small>
+                          {unit.server_info.name} · {unit.server_info.version}
+                        </small>
+                      )}
+                      {!!unit.tools.length && (
+                        <details>
+                          <summary>Tools ({unit.tools.length})</summary>
+                          <ul>
+                            {unit.tools.map((t) => (
+                              <li key={t.name}>
+                                <code>{t.name}</code> ·{" "}
+                                {t.approved
+                                  ? "Approved read tool"
+                                  : "Unavailable to Advisor"}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </td>
+                    <td className="configuration-endpoint">
+                      {unit.mcp_endpoint}
+                    </td>
+                    <td>
+                      <code>{oauth?.client_id ?? "Client unavailable"}</code>
+                    </td>
+                    <td>{unit.scope}</td>
+                    <td>
+                      <UnitStatus unit={unit} />
+                    </td>
+                    <td>
+                      <UnitActions
+                        {...props}
+                        unit={unit}
+                        oauth={oauth}
+                        onEdit={() => {
+                          setDeleting(null);
+                          setEditing(unit);
+                        }}
+                        onDelete={() => {
+                          setEditing(null);
+                          setDeleting(unit);
+                        }}
+                      />
+                    </td>
+                  </tr>
+                );
+              })
+            ) : (
+              <tr>
+                <td colSpan={6} className="configuration-empty">
+                  No MCP connectors configured. Add a connector after verifying
+                  an OAuth2 client.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {!availableClients.length && (
+        <p className="configuration-help">
+          {clients.some((c) => c.state === "verified")
+            ? "Each verified scope already has a connector. Update or delete a connector to replace it."
+            : "Verify an OAuth2 client before adding an MCP connector."}
+        </p>
+      )}
+      {deleting && (
+        <DeleteConfirmation
+          {...props}
+          unit={deleting}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
+      {editing && (
+        <McpEditor
+          key={editing === "new" ? "new" : editing.id}
+          {...props}
+          unit={editing === "new" ? undefined : editing}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+    </section>
+  );
+}
+function McpEditor({
+  unit,
+  onCancel,
+  ...props
+}: CatalogProps & { unit?: IntegrationUnit; onCancel: () => void }) {
+  const { data, busy, change, actions } = props;
+  const otherConnectors = data.units.filter(
+    (u) => u.kind === "mcp" && u.id !== unit?.id,
+  );
+  const clients = data.units.filter(
+    (c) =>
+      c.kind === "oauth" &&
+      c.state === "verified" &&
+      (unit
+        ? c.scope === unit.scope
+        : !otherConnectors.some((m) => m.scope === c.scope)),
+  );
+  const [oauthId, setOAuthId] = useState(
+    unit?.oauth_id ?? clients[0]?.id ?? "",
+  );
+  const oauth = clients.find((c) => c.id === oauthId);
+  const [name, setName] = useState(unit?.name ?? "");
+  const [endpoint, setEndpoint] = useState(
+    unit?.mcp_endpoint ?? (oauth?.api_origin ? `${oauth.api_origin}/mcp` : ""),
+  );
+  return (
+    <form
+      className="configuration-editor integration-role"
+      aria-label={unit ? "Update MCP connector" : "Add MCP connector"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!oauth) return;
+        void change(() =>
+          actions.saveConnector(data.organization.id, {
+            environment: data.environment,
+            scope: oauth.scope,
+            version: unit?.version ?? 0,
+            ...(unit ? { id: unit.id } : {}),
+            name,
+            mcp_endpoint: endpoint,
+          }),
+        );
+      }}
+    >
+      <h3>{unit ? "Update MCP connector" : "Add MCP connector"}</h3>
+      {!clients.length && (
+        <p className="workspace-notice">
+          Verify the linked OAuth2 client before saving this connector.
+        </p>
+      )}
+      <fieldset disabled={busy || !data.available || !clients.length}>
+        <div className="configuration-form-grid">
+          <label>
+            Connector name
+            <input
+              required
+              maxLength={100}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label>
+            OAuth2 client
+            <select
+              required
+              value={oauthId}
+              onChange={(e) => {
+                setOAuthId(e.target.value);
+                const client = clients.find((c) => c.id === e.target.value);
+                if (!unit && client?.api_origin)
+                  setEndpoint(`${client.api_origin}/mcp`);
               }}
             >
-              <fieldset disabled={busy || !data.available}>
-                <label>
-                  API origin
-                  <select
-                    value={origin}
-                    onChange={(e) => setOrigin(e.target.value)}
-                  >
-                    {data.allowed_origins.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Token URL
-                  <input readOnly value={`${origin}/oauth2/token`} />
-                </label>
-                <label>
-                  Client ID
-                  <input
-                    required
-                    maxLength={200}
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {oauth?.has_secret
-                    ? "Replace client secret"
-                    : "Client secret"}
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    maxLength={8000}
-                    value={secret}
-                    required={
-                      !oauth?.has_secret || clientId !== oauth.client_id
-                    }
-                    placeholder={
-                      oauth?.has_secret
-                        ? "Leave blank to retain the stored secret"
-                        : "Enter the issued client secret"
-                    }
-                    onChange={(e) => setSecret(e.target.value)}
-                  />
-                </label>
-                <p>
-                  Saving requires a new OAuth2 check and a new MCP check before
-                  activation.
-                </p>
-                <div className="workspace-actions">
-                  <button className="primary-button" type="submit">
-                    {oauth ? "Save OAuth2 changes" : "Add OAuth2 configuration"}
-                  </button>
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => {
-                      setSecret("");
-                      setEditingOAuth(false);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </fieldset>
-            </form>
-          )}
-          {oauth && controls(oauth)}
-        </article>
-        <article className="integration-role">
-          <h4>{label} MCP connector</h4>
-          {state(connector)}
-          <p>Uses only the {label} OAuth2 registration.</p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void change(() =>
-                actions.saveConnector(data.organization.id, {
-                  ...base,
-                  scope,
-                  version: connector?.version ?? 0,
-                  ...(connector ? { id: connector.id } : {}),
-                  name,
-                  mcp_endpoint: endpoint,
-                }),
-              );
-            }}
-          >
-            <fieldset
-              disabled={busy || !data.available || oauth?.state !== "verified"}
-            >
-              <label>
-                Connector name
-                <input
-                  required
-                  maxLength={100}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-              <label>
-                OAuth2 client
-                <input
-                  readOnly
-                  value={oauth?.client_id ?? "Add and verify OAuth2 first"}
-                />
-              </label>
-              <label>
-                MCP endpoint
-                <input
-                  required
-                  type="url"
-                  maxLength={600}
-                  value={endpoint}
-                  onChange={(e) => setEndpoint(e.target.value)}
-                />
-              </label>
-              <button className="primary-button" type="submit">
-                {connector ? `Update ${label} MCP` : `Add ${label} MCP`}
-              </button>
-            </fieldset>
-          </form>
-          {connector && controls(connector)}
-          {connector?.server_info && (
-            <p>
-              {connector.server_info.name} · {connector.server_info.version}
-            </p>
-          )}
-          {!!connector?.tools.length && (
-            <details>
-              <summary>Discovered tools ({connector.tools.length})</summary>
-              <ul>
-                {connector.tools.map((t) => (
-                  <li key={t.name}>
-                    <code>{t.name}</code> ·{" "}
-                    {t.approved
-                      ? "Approved read tool"
-                      : "Unavailable to Advisor"}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </article>
-      </div>
-    </section>
+              {!clients.length && (
+                <option value="">No verified OAuth2 client</option>
+              )}
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.client_id} ({c.scope})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Scope
+            <input readOnly value={oauth?.scope ?? unit?.scope ?? ""} />
+          </label>
+          <label>
+            MCP endpoint
+            <input
+              required
+              type="url"
+              maxLength={600}
+              value={endpoint}
+              onChange={(e) => setEndpoint(e.target.value)}
+            />
+          </label>
+        </div>
+        <p>
+          Saving clears previous tool discovery and activation. Test the
+          connector, then activate it.
+        </p>
+        <div className="workspace-actions">
+          <button className="primary-button" type="submit" disabled={!oauth}>
+            {unit ? "Save MCP changes" : "Add MCP connector"}
+          </button>
+        </div>
+      </fieldset>
+      <button
+        className="text-button"
+        type="button"
+        disabled={busy}
+        onClick={onCancel}
+      >
+        Cancel
+      </button>
+    </form>
   );
 }
