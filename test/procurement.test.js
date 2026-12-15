@@ -10,7 +10,12 @@ const relationship = "30000000-0000-4000-8000-000000000003";
 const requestId = "30000000-0000-4000-8000-000000000004";
 async function start(
   t,
-  { configured = false, uncertain = false, mail = false } = {},
+  {
+    configured = false,
+    uncertain = false,
+    mail = false,
+    environment = "production",
+  } = {},
 ) {
   const calls = [];
   let reserved = false;
@@ -19,6 +24,7 @@ async function start(
     serveStatic: false,
     env: {
       APP_ORIGIN: "https://companion.test",
+      INTEGRATION_ENVIRONMENT: environment,
       WORKSPACE_INTEGRATIONS_JSON: configured
         ? JSON.stringify({
             [workspace]: { client_id: "fixture", client_secret: "fixture" },
@@ -112,18 +118,29 @@ const input = {
   max_rounds: 6,
 };
 
-test("procurement storage is authorized independently of negotiation setup", async (t) => {
-  const { request, calls } = await start(t);
-  assert.equal(
-    (await request("/procurement", undefined, { Cookie: "" })).status,
-    401,
-  );
-  assert.equal((await request("/procurement")).status, 200);
-  assert.equal(
-    (await request(`/sourcing-events/${eventId}/negotiations`, input)).status,
-    409,
-  );
-  assert.equal(calls.filter((c) => c.method === "upstream").length, 0);
+test("staging and production read the same authenticated workspace without negotiation setup", async (t) => {
+  for (const environment of ["staging", "production"]) {
+    const { request, calls } = await start(t, { environment });
+    assert.equal(
+      (await request("/procurement", undefined, { Cookie: "" })).status,
+      401,
+    );
+    assert.equal((await request("/procurement")).status, 200);
+    assert.deepEqual(
+      calls.filter((c) => c.method === "worktime_procurement_read"),
+      [
+        {
+          method: "worktime_procurement_read",
+          args: { workspace_id: workspace },
+        },
+      ],
+    );
+    assert.equal(
+      (await request(`/sourcing-events/${eventId}/negotiations`, input)).status,
+      409,
+    );
+    assert.equal(calls.filter((c) => c.method === "upstream").length, 0);
+  }
 });
 test("invitations remain visibly unsent without an email provider", async (t) => {
   const { request, calls } = await start(t);
@@ -188,7 +205,7 @@ test("uncertain upstream starts are flagged and never silently retried", async (
   await request(`/sourcing-events/${eventId}/negotiations`, input);
   assert.equal(calls.filter((c) => c.method === "upstream").length, 1);
 });
-test("synthetic product, relationship, sourcing and session histories stay separated", async () => {
+test("synthetic sourcing shares frozen requirements and linked negotiations with the supplier", async () => {
   const members = [
     { key: "buyer", org_id: "buyer", scope: "buyer", name: "Buyer" },
     {
@@ -258,18 +275,31 @@ test("synthetic product, relationship, sourcing and session histories stay separ
     reason: "Upgrade",
   });
   assert.equal((await buyer.read()).events[0].lines[0].specification, "IP65");
-  assert.equal((await supplier.read()).products.length, 0);
-  assert.equal((await supplier.read()).events.length, 0);
+  const shared = await supplier.read();
+  assert.equal(shared.products.length, 0);
+  assert.equal(shared.events.length, 1);
+  assert.equal(shared.events[0].id, event.id);
+  assert.equal(shared.events[0].lines[0].specification, "IP65");
+  assert.equal(shared.events[0].lines[0].revision_id, undefined);
+  assert.deepEqual(shared.events[0].sessions, []);
   await buyer.start(event.id, { ...input, relationship_id: link.id });
   assert.equal(sent.org, "supplier");
   assert.equal(sent.e.lines[0].revision_id, r.id);
   factory.successor("sample-negotiation", "sample-followup");
   assert.equal((await buyer.read()).events[0].sessions.length, 2);
+  assert.deepEqual(
+    (await supplier.read()).events[0].sessions.map((s) => s.requisition_id),
+    ["sample-negotiation", "sample-followup"],
+  );
   await buyer.command({
     type: "event.close",
     event_id: event.id,
     reason: "Reviewed",
   });
+  const closed = (await supplier.read()).events[0];
+  assert.equal(closed.status, "closed");
+  assert.equal(closed.closure_reason, undefined);
+  assert.deepEqual(closed.history, []);
   assert.throws(() => factory.successor("sample-followup"), /Reopen/);
   assert.throws(() =>
     procurementCommand.parse({

@@ -8,7 +8,7 @@ The primary navigation is **Sourcing**, with **New sourcing event** as the buyer
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Products & specifications | Own catalog, numbered draft revisions, explicit approval, withdrawal, side-by-side comparison                                       | Independent catalog and revision workflow; never inherits the buyer's private catalog                                                           |
 | Trading relationships     | Owner invites a supplier by email; tracks delivery and invitation state                                                             | Owner accepts or declines using the invited verified email and an opposite-role organization workspace; can also initiate a customer invitation |
-| Sourcing                  | Multiple product lines and selected active suppliers; fixed approved revision snapshots; repeat purchase; close/reopen with reasons | Assigned customer negotiations and role-authorized results                                                                                      |
+| Sourcing                  | Multiple product lines and selected active suppliers; fixed approved revision snapshots; repeat purchase; close/reopen with reasons | Shared customer events, frozen requirements and the supplier's linked negotiations                                                              |
 | Negotiation               | Separate supplier session; private mandate; shared frozen specification and commercial brief                                        | Own quote and mandate; outcome review and re-negotiation                                                                                        |
 | Documents                 | Existing private buyer brief and shared draft agreement per session                                                                 | Existing private supplier brief and shared draft agreement per session                                                                          |
 
@@ -16,9 +16,11 @@ This milestone manages generated documents by negotiation session. It does not u
 
 ## Ownership and access
 
-Run both migrations in `supabase/migrations` on the Companion's Auth database. All records live in the private `worktime` schema, use RLS with no direct authenticated table grants, and are exposed by authenticated functions that derive identity with `auth.uid()`. A granted workspace member can manage its products and sourcing records. Trading invitations and acceptance require workspace management rights. This is separate from procurement approval segregation, which remains a future policy layer.
+Apply the migrations in `supabase/migrations` to the Companion's Auth database. All records live in the private `worktime` schema, use RLS with no direct authenticated table grants, and are exposed by authenticated functions that derive identity with `auth.uid()`. A granted workspace member can manage its products and sourcing records. Trading invitations and acceptance require workspace management rights. This is separate from procurement approval segregation, which remains a future policy layer.
 
 A trading link connects two organization workspaces with opposite market roles. Acceptance requires the invited, confirmed sign-in email and an organization workspace owned/managed by that actor. It grants no organization membership or workspace access. Pending invitations expire after 14 days and may be revoked. Either connected party can suspend an active relationship; establishing a new relationship then requires another invitation and acceptance. A suspended link prevents new event creation and negotiation starts; historical negotiations remain accessible through the Negotiator API's existing party authorization.
+
+Suppliers can read sourcing events that select their accepted relationship from their Supplier workspace. Each event shows the buyer's frozen requirements and the sessions linked to that relationship, including successors. Shared events remain available after a relationship is suspended. Staging and production share the event and session index when they use the same Companion database. Opening a session uses the active environment's OAuth connection for the supplier organization and role, with the same Negotiator database for both environments.
 
 Personal workspaces support product drafting. Events and trading invitations require an organization workspace. Legacy environment-only memberships can continue existing Negotiator operations, but the new modules require managed workspace IDs. Organization/workspace creation and integration setup are documented in `ACTIVATION.md`.
 
@@ -26,7 +28,7 @@ Product revisions are numbered per product and capture their creation reason and
 
 ## API and integration boundaries
 
-- `GET /api/procurement`: workspace-owned catalog, relationships and event/session index.
+- `GET /api/procurement` returns the workspace's catalog and relationships, plus its owned or shared events and visible sessions.
 - `POST /api/procurement/commands`: validated typed product, relationship and event actions.
 - `POST /api/sourcing-events/:id/negotiations`: reserves a supplier session, calls the existing Negotiator create API with a separately supplied private mandate, and links its returned requisition ID.
 - Existing quote, decision, document and MCP endpoints remain in place. Re-negotiation creates a successor record; either authorized party can link its successor to the event without receiving the other workspace's private records. Approved outcomes cannot be re-negotiated through the current backend decision endpoint; use a new event for a later purchase.

@@ -29,7 +29,43 @@ export function createDemoProcurement(
   const now = () => new Date().toISOString();
   const uid = () => crypto.randomUUID();
   const adapterFor = (member: Member): ProcurementAdapter => ({
-    read: async () => structuredClone(state(member)),
+    read: async () => {
+      const d = state(member);
+      if (member.scope !== "supplier") return structuredClone(d);
+      const acceptedLinks = new Set(
+        d.relationships
+          .filter((r) => r.status === "active" || r.status === "suspended")
+          .map((r) => r.id),
+      );
+      const events = members
+        .filter((m) => m.scope === "buyer")
+        .flatMap((m) => data[m.key]?.events ?? [])
+        .flatMap((event) => {
+          const relationshipIds = event.relationship_ids.filter((id) =>
+            acceptedLinks.has(id),
+          );
+          if (!relationshipIds.length) return [];
+          return [
+            {
+              ...event,
+              relationship_ids: relationshipIds,
+              lines: event.lines.map(
+                ({ product_id, revision_id, ...line }) => line,
+              ),
+              sessions: event.sessions.filter(
+                (s) =>
+                  s.status === "linked" &&
+                  s.requisition_id &&
+                  relationshipIds.includes(s.relationship_id),
+              ),
+              history: [],
+              closure_reason: undefined,
+            },
+          ];
+        })
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return structuredClone({ ...d, events });
+    },
     command: async (raw) => {
       const c = procurementCommand.parse(raw);
       const d = state(member);

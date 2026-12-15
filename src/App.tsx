@@ -574,12 +574,12 @@ export default function Workplace({
       if (e === epoch.current) setLoading(false);
     }
   }
-  async function openCase(r: Requisition) {
+  async function openCase(requisitionId: string) {
     if (!member) return;
     const e = epoch.current;
     setBusy(true);
     try {
-      const value = await adapter.get(member, r.requisition_id);
+      const value = await adapter.get(member, requisitionId);
       if (e !== epoch.current) return;
       setSelected(value);
       setCases((old) =>
@@ -908,7 +908,7 @@ export default function Workplace({
       <button
         className="case-row"
         key={r.requisition_id}
-        onClick={() => void openCase(r)}
+        onClick={() => void openCase(r.requisition_id)}
       >
         <div className="case-icon">
           <Layers size={18} />
@@ -1005,7 +1005,7 @@ export default function Workplace({
             await loadCases(true);
             if (current === epoch.current) setError("");
           }}
-          openNegotiation={(r) => void openCase(r)}
+          openNegotiation={openCase}
           createRequest={moduleCreate}
           onCreateHandled={() => setModuleCreate(0)}
           busyChange={setBusy}
@@ -1348,7 +1348,7 @@ export default function Workplace({
                   <h2>{title(r)}</h2>
                   <button
                     className="text-button"
-                    onClick={() => void openCase(r)}
+                    onClick={() => void openCase(r.requisition_id)}
                   >
                     Open requisition
                   </button>

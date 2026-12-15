@@ -50,7 +50,7 @@ async function setupWorkplace(t) {
   };
 }
 
-test("an open Supplier workspace can refresh and quote a new sourcing request", async (t) => {
+test("a Supplier can open a shared sourcing event and quote its linked negotiation", async (t) => {
   const {
     window,
     Workplace,
@@ -91,7 +91,7 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
     type: "relationship.accept",
     invitation_id: relationship.id,
   });
-  async function sendRequest(title) {
+  async function createEvent(title) {
     await procurement.command({
       type: "event.create",
       title,
@@ -107,6 +107,9 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
       ],
     });
     const [event] = (await procurement.read()).events;
+    return event;
+  }
+  function startRequest(event) {
     return procurement.start(event.id, {
       relationship_id: relationship.id,
       buyer_mandate: "Private buyer ceiling",
@@ -115,6 +118,7 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
       request_id: crypto.randomUUID(),
     });
   }
+  const sendRequest = async (title) => startRequest(await createEvent(title));
 
   const click = (button) =>
     act(async () =>
@@ -130,6 +134,12 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
     [...host.querySelectorAll(".case-row")].find((row) =>
       row.textContent.includes(id),
     );
+  const eventRow = (title) =>
+    [...host.querySelectorAll(".case-row")].find(
+      (row) => row.querySelector("strong")?.textContent === title,
+    );
+  const eventDetails = () =>
+    host.querySelector(".procurement-module article.surface");
   const quote = {
     supplier_mandate: "Minimum viable margin",
     supplier_opening_quote: "$14 per sensor, delivered in four weeks.",
@@ -147,9 +157,38 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
         }),
       ),
     );
-    const id = await sendRequest("Outdoor sensor order");
+    const event = await createEvent("Outdoor sensor order");
+    assert.equal(eventRow(event.title), undefined);
+    await click(button("Refresh module"));
+    assert.ok(
+      eventRow(event.title),
+      "The shared event appears before a negotiation starts",
+    );
+    await click(eventRow(event.title));
+    assert.match(
+      eventDetails().textContent,
+      /Please quote delivery of 500 sensors/,
+    );
+    assert.match(eventDetails().textContent, /IP65 housing/);
+    assert.match(
+      eventDetails().textContent,
+      /The customer has yet to start a negotiation/,
+    );
+    for (const label of [
+      "Start supplier negotiation",
+      "Repeat purchase",
+      "Close event",
+    ])
+      assert.equal(button(label), undefined);
+    assert.doesNotMatch(eventDetails().textContent, /Decision history/);
+
+    const id = await startRequest(event);
     assert.equal(requestRow(id), undefined);
     await click(button("Refresh module"));
+    assert.ok(
+      eventDetails().textContent.includes(id),
+      "The event shows its linked requisition ID",
+    );
     const row = requestRow(id);
     assert.ok(row, "Refreshing Sourcing shows the buyer's new request");
     assert.match(row.textContent, /Quote requested/);
@@ -161,7 +200,7 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
       "Returning to Sourcing reloads new requests",
     );
 
-    await click(row);
+    await click(button("Open negotiation"));
     assert.match(host.textContent, /Please quote delivery of 500 sensors/);
     assert.doesNotMatch(host.textContent, /Private buyer ceiling/);
     await click(button("Home"));
@@ -171,7 +210,8 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
       requestRow(thirdId),
       "Opening Sourcing shows the current request list",
     );
-    await click(requestRow(id));
+    await click(eventRow(event.title));
+    await click(button("Open negotiation"));
     await click(button("Prepare quote"));
     const form = host.querySelector("dialog form");
     const [mandate, openingQuote] = form.querySelectorAll("textarea");

@@ -24,7 +24,7 @@ type Props = {
   negotiations: Requisition[];
   negotiationsLoading: boolean;
   refreshNegotiations: () => Promise<void>;
-  openNegotiation: (r: Requisition) => void;
+  openNegotiation: (requisitionId: string) => Promise<void>;
   createRequest: number;
   onCreateHandled: () => void;
   busyChange: (busy: boolean) => void;
@@ -83,6 +83,7 @@ export default function ProcurementModules({
     ]),
     [suppliers, setSuppliers] = useState<string[]>([]);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const buyer = member.scope === "buyer";
   const event = data.events.find((e) => e.id === eventId);
   const active = data.relationships.filter((r) => r.status === "active");
   const visibleNegotiations = negotiations.filter((r) =>
@@ -110,7 +111,7 @@ export default function ProcurementModules({
     return () => {
       live = false;
     };
-  }, [service]);
+  }, [service, page]);
   useEffect(() => {
     setForm(null);
   }, [page]);
@@ -168,8 +169,8 @@ export default function ProcurementModules({
     setLines(
       previous
         ? previous.lines.map((l) => ({
-            product_id: l.product_id,
-            revision_id: l.revision_id,
+            product_id: l.product_id ?? "",
+            revision_id: l.revision_id ?? "",
             quantity: l.quantity,
             unit: l.unit,
           }))
@@ -225,8 +226,7 @@ export default function ProcurementModules({
           request_id: requestId,
         });
         setFields((f) => ({ ...f, buyer_mandate: "", buyer_opening_ask: "" }));
-        const r = await adapter.get(member, id);
-        openNegotiation(r);
+        await openNegotiation(id);
       });
   }
   const input = (
@@ -292,7 +292,7 @@ export default function ProcurementModules({
               : page === "relationships"
                 ? "Connect your organizations. Keep each party’s work private."
                 : member.scope === "supplier"
-                  ? "Review customer requests and submit quotes."
+                  ? "Review customer sourcing events and submit quotes."
                   : "Each buying exercise, its supplier conversations and the resulting decisions."}
           </p>
         </div>
@@ -870,24 +870,28 @@ export default function ProcurementModules({
               <div className="section-title">
                 <div>
                   <h2>{event.title}</h2>
+                  {!buyer && (
+                    <p>{relationshipName(event.relationship_ids[0])}</p>
+                  )}
                   <span className="module-badge">
                     {event.status} · Requirements revision {event.revision}
                   </span>
                 </div>
-                <div className="module-actions">
-                  {member.scope === "buyer" &&
-                    event.status === "open" &&
-                    button("Start supplier negotiation", () =>
-                      openForm("start"),
+                {buyer && (
+                  <div className="module-actions">
+                    {event.status === "open" &&
+                      button("Start supplier negotiation", () =>
+                        openForm("start"),
+                      )}
+                    {button("Repeat purchase", () => newEvent(event), true)}
+                    {button(
+                      event.status === "open" ? "Close event" : "Reopen event",
+                      () =>
+                        openForm(event.status === "open" ? "close" : "reopen"),
+                      true,
                     )}
-                  {button("Repeat purchase", () => newEvent(event), true)}
-                  {button(
-                    event.status === "open" ? "Close event" : "Reopen event",
-                    () =>
-                      openForm(event.status === "open" ? "close" : "reopen"),
-                    true,
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
               <p className="preserve">{event.requirements}</p>
               {event.lines.map((l, i) => (
@@ -898,19 +902,20 @@ export default function ProcurementModules({
                   <p className="preserve">{l.specification}</p>
                 </details>
               ))}
-              <h3>Supplier negotiations & documents</h3>
+              <h3>
+                {buyer
+                  ? "Supplier negotiations & documents"
+                  : "Linked negotiations"}
+              </h3>
               {event.sessions.length ? (
                 event.sessions.map((s) => {
-                  const r = negotiations.find(
-                    (r) => r.requisition_id === s.requisition_id,
-                  );
+                  const id = s.requisition_id;
                   return (
                     <div className="module-session" key={s.id}>
                       <div>
                         <strong>{relationshipName(s.relationship_id)}</strong>
                         <p>
-                          {s.requisition_id ?? "Start request recorded"} ·{" "}
-                          {s.status}
+                          {id ?? "Start request recorded"} · {s.status}
                           {s.parent_requisition_id &&
                             ` · Follows ${s.parent_requisition_id}`}
                         </p>
@@ -921,50 +926,47 @@ export default function ProcurementModules({
                           </p>
                         )}
                       </div>
-                      {r
-                        ? button(
-                            "Open result & documents",
-                            () => openNegotiation(r),
-                            true,
-                          )
-                        : s.requisition_id
-                          ? button(
-                              "Load negotiation",
-                              () =>
-                                void run(async () =>
-                                  openNegotiation(
-                                    await adapter.get(
-                                      member,
-                                      s.requisition_id!,
-                                    ),
-                                  ),
-                                ),
-                              true,
-                            )
-                          : null}
+                      {id &&
+                        member.negotiation_connected !== false &&
+                        button(
+                          buyer
+                            ? "Open result & documents"
+                            : "Open negotiation",
+                          () => void openNegotiation(id),
+                          true,
+                        )}
                     </div>
                   );
                 })
               ) : (
-                <p>Start a separate negotiation with each selected supplier.</p>
+                <p>
+                  {buyer
+                    ? "Start a separate negotiation with each selected supplier."
+                    : "The customer has yet to start a negotiation with you."}
+                </p>
               )}
-              <details>
-                <summary>Decision history</summary>
-                {event.history.map((h, i) => (
-                  <p key={i}>
-                    <strong>{h.action.replace("event.", "")}</strong> ·{" "}
-                    {new Date(h.at).toLocaleString()}
-                    <br />
-                    {h.reason}
-                  </p>
-                ))}
-              </details>
-              {event.closure_reason && (
-                <p className="notice">Closure: {event.closure_reason}</p>
+              {buyer && (
+                <>
+                  <details>
+                    <summary>Decision history</summary>
+                    {event.history.map((h, i) => (
+                      <p key={i}>
+                        <strong>{h.action.replace("event.", "")}</strong> ·{" "}
+                        {new Date(h.at).toLocaleString()}
+                        <br />
+                        {h.reason}
+                      </p>
+                    ))}
+                  </details>
+                  {event.closure_reason && (
+                    <p className="notice">Closure: {event.closure_reason}</p>
+                  )}
+                </>
               )}
             </article>
           ) : (
             <div className="module-stack">
+              {!buyer && <h2>Customer sourcing events</h2>}
               {data.events.map((e) => (
                 <button
                   className="case-row"
@@ -975,17 +977,20 @@ export default function ProcurementModules({
                   <div>
                     <strong>{e.title}</strong>
                     <p>
+                      {!buyer &&
+                        `${relationshipName(e.relationship_ids[0])} · `}
                       {e.lines
                         .map((l) => `${l.code} Rev ${l.revision}`)
                         .join(" · ")}{" "}
-                      · {e.sessions.length} sessions
+                      · {e.sessions.length}{" "}
+                      {e.sessions.length === 1 ? "session" : "sessions"}
                     </p>
                   </div>
                   <span className="module-badge">{e.status}</span>
                   <ArrowUpRight size={16} />
                 </button>
               ))}
-              {!data.events.length && loaded && member.scope === "buyer" && (
+              {!data.events.length && loaded && buyer && (
                 <div className="empty">
                   <h3>A clear brief for the next purchase</h3>
                   <p>
@@ -993,6 +998,9 @@ export default function ProcurementModules({
                     then create a sourcing event.
                   </p>
                 </div>
+              )}
+              {!data.events.length && loaded && !buyer && (
+                <p className="gentle-note">No shared sourcing events yet.</p>
               )}
             </div>
           )}
@@ -1016,7 +1024,7 @@ export default function ProcurementModules({
               <button
                 className="case-row"
                 key={r.requisition_id}
-                onClick={() => openNegotiation(r)}
+                onClick={() => void openNegotiation(r.requisition_id)}
               >
                 <div>
                   <strong>{r.title ?? r.requisition_id}</strong>

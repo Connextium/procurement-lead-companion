@@ -32,8 +32,8 @@ export type Relationship = {
   delivery_status: "not_configured" | "sent" | "failed" | "sample";
 };
 export type SourcingLine = {
-  product_id: string;
-  revision_id: string;
+  product_id?: string;
+  revision_id?: string;
   code: string;
   name: string;
   revision: number;
