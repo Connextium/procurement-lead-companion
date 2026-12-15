@@ -8,6 +8,8 @@ import { endpointPolicy, secretVault } from "./integration-security.js";
 
 const environment = z.enum(["production", "staging"]);
 const role = z.enum(["buyer", "supplier"]);
+const oauthForRole = (units, scope) =>
+  units.find((unit) => unit.kind === "oauth" && unit.scope === scope);
 const baseInput = { environment, version: z.number().int().nonnegative() };
 const clientName = z.string().trim().min(1).max(100).optional();
 const context = (c) =>
@@ -153,17 +155,9 @@ export function createOrganizationIntegrations(options = {}) {
     return adapter;
   }
   function resolve(m, mcp = false) {
-    const units = records.get(m);
-    if (!units?.length) return old.negotiator;
-    const oauth = units.find((c) => c.kind === "oauth" && c.scope === m.scope);
-    const connector = units.find(
-      (c) =>
-        c.kind === "mcp" &&
-        c.scope === m.scope &&
-        c.is_primary &&
-        c.state === "verified" &&
-        c.settings.oauth_id === oauth?.id,
-    );
+    const connection = records.get(m);
+    if (!connection) return old.negotiator;
+    const { oauth, connector } = connection;
     if (oauth?.state !== "verified")
       throw new AppError(
         409,
@@ -189,7 +183,7 @@ export function createOrganizationIntegrations(options = {}) {
     mcpConfigured: (m) => {
       try {
         resolve(m, true);
-        return records.get(m)?.length ? true : old.negotiator.mcpConfigured(m);
+        return records.has(m) || old.negotiator.mcpConfigured(m);
       } catch {
         return false;
       }
@@ -210,12 +204,22 @@ export function createOrganizationIntegrations(options = {}) {
     )
       return old.attach(m);
     const units = await store(m.org_id, activeEnvironment);
-    if (!units.length) return old.attach(m);
-    records.set(m, units);
+    if (!units.length) {
+      records.delete(m);
+      return old.attach(m);
+    }
+    const oauth = oauthForRole(units, m.scope);
+    const connector = units.find(
+      (unit) =>
+        unit.kind === "mcp" &&
+        unit.scope === m.scope &&
+        unit.is_primary &&
+        unit.state === "verified" &&
+        unit.settings.oauth_id === oauth?.id,
+    );
+    records.set(m, { oauth, connector });
     m.negotiation_connected = negotiator.configured(m);
-    m.integration_state =
-      units.find((c) => c.kind === "oauth" && c.scope === m.scope)?.state ??
-      "not_configured";
+    m.integration_state = oauth?.state ?? "not_configured";
     return m;
   }
   async function owner(req) {
@@ -242,7 +246,7 @@ export function createOrganizationIntegrations(options = {}) {
       );
     return {
       c,
-      oauth: units.find((u) => u.kind === "oauth" && u.scope === c.scope),
+      oauth: oauthForRole(units, c.scope),
     };
   }
   async function checkIdentity(adapter, oauth, scope) {
@@ -422,9 +426,7 @@ export function createOrganizationIntegrations(options = {}) {
         .parse(req.body);
       const endpoints = policy.validate(input.api_origin);
       const units = await store(org.id, input.environment);
-      const previous = units.find(
-        (c) => c.kind === "oauth" && c.scope === scope,
-      );
+      const previous = oauthForRole(units, scope);
       const restore = !input.id && previous?.state === "deleted";
       if (
         (input.id &&

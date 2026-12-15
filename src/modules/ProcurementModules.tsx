@@ -258,6 +258,8 @@ export default function ProcurementModules({
   );
   const relationshipName = (id: string) =>
     data.relationships.find((r) => r.id === id)?.name ?? "Trading partner";
+  const customerName = (e: SourcingEvent) =>
+    e.buyer_organization_name ?? relationshipName(e.relationship_ids[0]);
   const button = (label: string, action: () => void, secondary = false) => (
     <button
       type="button"
@@ -870,9 +872,7 @@ export default function ProcurementModules({
               <div className="section-title">
                 <div>
                   <h2>{event.title}</h2>
-                  {!buyer && (
-                    <p>{relationshipName(event.relationship_ids[0])}</p>
-                  )}
+                  {!buyer && <p>{customerName(event)}</p>}
                   <span className="module-badge">
                     {event.status} · Requirements revision {event.revision}
                   </span>
@@ -913,7 +913,11 @@ export default function ProcurementModules({
                   return (
                     <div className="module-session" key={s.id}>
                       <div>
-                        <strong>{relationshipName(s.relationship_id)}</strong>
+                        <strong>
+                          {buyer
+                            ? relationshipName(s.relationship_id)
+                            : customerName(event)}
+                        </strong>
                         <p>
                           {id ?? "Start request recorded"} · {s.status}
                           {s.parent_requisition_id &&
@@ -977,8 +981,7 @@ export default function ProcurementModules({
                   <div>
                     <strong>{e.title}</strong>
                     <p>
-                      {!buyer &&
-                        `${relationshipName(e.relationship_ids[0])} · `}
+                      {!buyer && `${customerName(e)} · `}
                       {e.lines
                         .map((l) => `${l.code} Rev ${l.revision}`)
                         .join(" · ")}{" "}

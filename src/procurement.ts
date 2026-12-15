@@ -52,6 +52,7 @@ export type SourcingSession = {
 export type SourcingEvent = {
   id: string;
   title: string;
+  buyer_organization_name?: string | null;
   requirements: string;
   revision: number;
   status: "open" | "closed";

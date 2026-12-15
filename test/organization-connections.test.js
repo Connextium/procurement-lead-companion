@@ -10,6 +10,7 @@ const owner = "60000000-0000-4000-8000-000000000001";
 const stranger = "60000000-0000-4000-8000-000000000002";
 const env = {
   APP_ORIGIN: "https://companion.example.com",
+  INTEGRATION_ENVIRONMENT: "production",
   INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(32, 8).toString("base64"),
   NEGOTIATOR_ALLOWED_ORIGINS_JSON: '["https://api.example.com"]',
   NEGOTIATOR_REGISTRATION_TOKEN: "test-registration-token-at-least-32-bytes",
@@ -55,8 +56,11 @@ test("role setup units enforce database permissions, retry recovery and isolated
   } = await db.query(
     "select public.worktime_create_organization('Other','OTHER-UNIT') as id",
   );
+  const unitReads = [];
   const execute = async (name, args) => {
     if (name === "worktime_connection_units") {
+      if (args.operation === "read")
+        unitReads.push(args.deployment_environment);
       const {
         rows: [{ data }],
       } = await db.query(
@@ -86,6 +90,12 @@ test("role setup units enforce database permissions, retry recovery and isolated
   };
   const calls = [],
     registrations = new Map();
+  const requisition = {
+    requisition_id: "req-test",
+    buyer_org_id: org,
+    supplier_org_id: org,
+    status: "AWAITING_SUPPLIER_QUOTE",
+  };
   let loseRegistrationResponse = true,
     wrongIdentity = false,
     wrongRegistrationEnvironment = false,
@@ -132,24 +142,32 @@ test("role setup units enforce database permissions, retry recovery and isolated
         options.headers.Authorization.slice(6),
         "base64",
       ).toString();
+      const [clientId, secret] = credential.split(":");
+      assert.ok(
+        [`client-${scope}`, `client-staging-${scope}`].includes(clientId),
+      );
       assert.equal(
-        credential,
-        `client-${scope}:private-secret-for-${scope}-at-least-twenty`,
+        secret,
+        `private-secret-for-${clientId.slice("client-".length)}-at-least-twenty`,
       );
       return Response.json({
-        access_token: `token-${scope}`,
+        access_token: `token-${clientId}`,
         scope,
         expires_in: 3600,
       });
     }
-    const scope = options.headers.Authorization.endsWith("supplier")
-      ? "supplier"
-      : "buyer";
+    const authorization = options.headers.Authorization;
+    assert.match(
+      authorization,
+      /^Bearer token-client-(staging-)?(buyer|supplier)$/,
+    );
+    const clientId = authorization.slice("Bearer token-".length);
+    const scope = clientId.endsWith("-supplier") ? "supplier" : "buyer";
     if (url.endsWith("/v1/integration/identity"))
       return Response.json({
         org_id: wrongIdentity ? other : org,
         scope,
-        client_id: `client-${scope}`,
+        client_id: clientId,
       });
     if (url.endsWith("/mcp")) {
       if (failMcp) return new Response(null, { status: 401 });
@@ -180,16 +198,26 @@ test("role setup units enforce database permissions, retry recovery and isolated
               }
             : {
                 structuredContent: {
-                  requisition_id: "req-test",
-                  buyer_org_id: org,
-                  supplier_org_id: org,
+                  ...requisition,
                   status: "AWAITING_HUMAN_REVIEW",
                 },
               };
       return Response.json({ jsonrpc: "2.0", id: input.id, result });
     }
-    assert.equal(new URL(url).pathname, "/v1/requisitions");
-    return Response.json({ requisitions: [] });
+    const endpoint = new URL(url);
+    const detailPath = `/v1/requisitions/${requisition.requisition_id}`;
+    if (endpoint.pathname === detailPath) return Response.json(requisition);
+    if (endpoint.pathname === `${detailPath}/quote`) {
+      assert.equal(scope, "supplier");
+      assert.equal(options.method, "POST");
+      return Response.json({
+        ...requisition,
+        status: "QUEUED_FOR_NEGOTIATION",
+      });
+    }
+    assert.equal(endpoint.pathname, "/v1/requisitions");
+    assert.equal(endpoint.searchParams.get("party_org_id"), org);
+    return Response.json({ requisitions: [requisition] });
   };
   const legacy = {
     configured: () => true,
@@ -262,15 +290,15 @@ test("role setup units enforce database permissions, retry recovery and isolated
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-  const read = async () => {
-    const response = await request("", null, "GET");
+  const read = async (target = "production") => {
+    const response = await request(`?environment=${target}`, null, "GET");
     assert.equal(response.status, 200);
     return response.json();
   };
   const action = async (unit, operation, expected = 200) => {
     const response = await request(`/units/${unit.id}/${operation}`, {
       version: unit.version,
-      environment: "production",
+      environment: unit.environment,
     });
     assert.equal(
       response.status,
@@ -789,7 +817,139 @@ test("role setup units enforce database permissions, retry recovery and isolated
       assert.equal(first.org_id, org);
       assert.equal(first.org_code, "ACME-UNIT");
       assert.deepEqual(retry, first);
+
       assert.equal(registrations.size, 3);
+    },
+  );
+
+  await t.test(
+    "Buyer and Supplier share requisitions with separate staging and production connections",
+    async () => {
+      const runtimes = {
+        production: integration,
+        staging: createOrganizationIntegrations({
+          ...options,
+          env: { ...env, INTEGRATION_ENVIRONMENT: "staging" },
+        }),
+      };
+      async function open(client) {
+        const runtime = runtimes[client.environment];
+        const m = member(client.scope);
+        const readStart = unitReads.length;
+        await runtime.attach(m);
+        assert.deepEqual(unitReads.slice(readStart), [client.environment]);
+        assert.equal(m.negotiation_connected, true);
+        assert.deepEqual(await runtime.negotiator.list(m), {
+          requisitions: [requisition],
+        });
+        assert.deepEqual(
+          await runtime.negotiator.get(m, requisition.requisition_id),
+          requisition,
+        );
+        assert.equal(
+          calls.at(-1).options.headers.Authorization,
+          `Bearer token-${client.client_id}`,
+        );
+        return m;
+      }
+
+      const restored = await request("/oauth/supplier/register", body);
+      assert.equal(restored.status, 200);
+      const productionSupplier = await action(await restored.json(), "test");
+      assert.equal(
+        productionSupplier.state,
+        "verified",
+        productionSupplier.error_code,
+      );
+      await assertBlocked("staging", "not_configured");
+      const registration = await request("/oauth/supplier/register", {
+        ...body,
+        environment: "staging",
+      });
+      assert.equal(registration.status, 200);
+      const stagingSupplier = await action(await registration.json(), "test");
+      assert.equal(
+        stagingSupplier.state,
+        "verified",
+        stagingSupplier.error_code,
+      );
+      for (const client of [productionSupplier, stagingSupplier]) {
+        const { units } = await read(client.environment);
+        const buyer = units.find(
+          (unit) => unit.kind === "oauth" && unit.scope === "buyer",
+        );
+        await open(await action(buyer, "test"));
+
+        const savedConnector = units.find(
+          (unit) => unit.kind === "mcp" && unit.scope === "supplier",
+        );
+        const connector = await request(
+          "/connectors",
+          {
+            environment: client.environment,
+            id: savedConnector?.id,
+            version: savedConnector?.version ?? 0,
+            scope: "supplier",
+            name: "Supplier MCP",
+            mcp_endpoint: "https://api.example.com/mcp",
+          },
+          "PUT",
+        );
+        const configured = await connector.json();
+        assert.equal(connector.status, 200, JSON.stringify(configured));
+        assert.equal(configured.oauth_id, client.id);
+        await action(await action(configured, "test"), "activate");
+
+        const supplier = await open(client);
+        const result = await runtimes[client.environment].negotiator.result(
+          supplier,
+          requisition.requisition_id,
+        );
+        assert.equal(result.requisition_id, requisition.requisition_id);
+        assert.equal(
+          calls.at(-1).options.headers.Authorization,
+          `Bearer token-${client.client_id}`,
+        );
+      }
+
+      async function assertBlocked(environment, state) {
+        const runtime = runtimes[environment];
+        const m = member("supplier");
+        const readStart = unitReads.length;
+        const upstreamStart = calls.length;
+        await runtime.attach(m);
+        assert.deepEqual(unitReads.slice(readStart), [environment]);
+        assert.equal(m.integration_state, state);
+        assert.equal(m.negotiation_connected, false);
+        await assert.rejects(
+          async () => runtime.negotiator.list(m),
+          (error) => error.code === "integration_not_verified",
+        );
+        assert.equal(calls.length, upstreamStart);
+      }
+      const disabled = await action(productionSupplier, "disable");
+      await assertBlocked("production", "disabled");
+      const deleted = await request(
+        `/units/${disabled.id}`,
+        { environment: disabled.environment, version: disabled.version },
+        "DELETE",
+      );
+      assert.equal(deleted.status, 200);
+      await assertBlocked("production", "deleted");
+      const stagedMember = await open(stagingSupplier);
+      const quote = await runtimes.staging.negotiator.quote(
+        stagedMember,
+        requisition.requisition_id,
+        {
+          supplier_opening_quote: "500 units in four weeks.",
+          supplier_mandate: "Confirm delivery date.",
+        },
+      );
+      assert.equal(quote.status, "QUEUED_FOR_NEGOTIATION");
+      assert.equal(
+        calls.at(-1).options.headers.Authorization,
+        `Bearer token-${stagingSupplier.client_id}`,
+      );
     },
   );
 });

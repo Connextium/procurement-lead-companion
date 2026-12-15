@@ -2,11 +2,13 @@ begin;
 insert into auth.users(id,email,email_confirmed_at) values
 ('20000000-0000-4000-8000-000000000001','buyer@procurement.test',now()),
 ('20000000-0000-4000-8000-000000000002','supplier@procurement.test',now()),
-('20000000-0000-4000-8000-000000000003','outsider@procurement.test',now());
+('20000000-0000-4000-8000-000000000003','outsider@procurement.test',now()),
+('20000000-0000-4000-8000-000000000004','colleague@procurement.test',now());
 do $$
 declare
  buyer uuid:='20000000-0000-4000-8000-000000000001'; supplier uuid:='20000000-0000-4000-8000-000000000002'; outsider uuid:='20000000-0000-4000-8000-000000000003';
- buyer_org uuid; supplier_org uuid; bw uuid; sw uuid; wrong_role uuid; personal uuid; outsider_org uuid; outsider_workspace uuid;
+ colleague uuid:='20000000-0000-4000-8000-000000000004';
+ buyer_org uuid; supplier_org uuid; bw uuid; sw uuid; second_sw uuid; wrong_role uuid; personal uuid; outsider_org uuid; outsider_workspace uuid;
  product uuid; revision uuid; rev2 uuid; link uuid; other_link uuid; event uuid; request_id uuid:=gen_random_uuid(); next_request uuid:=gen_random_uuid();
  snapshot jsonb; command jsonb; reservation jsonb; supplier_event jsonb;
 begin
@@ -31,7 +33,12 @@ begin
  perform set_config('request.jwt.claim.sub',supplier::text,true);
  supplier_org:=public.worktime_create_organization('Supplier testing','SUPPLIER-TEST');
  sw:=public.worktime_create_workspace('Supply','supplier',supplier_org);
+ second_sw:=public.worktime_create_workspace('Other Supplier workspace','supplier',supplier_org);
  wrong_role:=public.worktime_create_workspace('Buy','buyer',supplier_org);
+ perform set_config('request.jwt.claim.sub',colleague::text,true);
+ perform public.worktime_request_organization_access(supplier_org);
+ perform set_config('request.jwt.claim.sub',supplier::text,true);
+ perform public.worktime_decide_organization_access(supplier_org,colleague,'approved',array[second_sw]);
  begin
   perform public.worktime_procurement_read(bw); raise exception 'Supplier read buyer workspace';
  exception when sqlstate 'PT404' then null; end;
@@ -76,6 +83,13 @@ begin
   perform public.worktime_procurement_command(sw,jsonb_build_object('type','event.close','event_id',event,'reason','Outside workspace'));
   raise exception 'Supplier closed a shared event';
  exception when sqlstate 'PT404' then null;end;
+ perform set_config('request.jwt.claim.sub',colleague::text,true);
+ assert public.worktime_workspace(sw) is null;
+ assert public.worktime_workspace(bw) is null;
+ begin perform public.worktime_procurement_read(sw);raise exception 'Colleague read an ungranted workspace';exception when sqlstate 'PT404' then null;end;
+ assert public.worktime_procurement_read(second_sw)->'relationships' = '[]'::jsonb;
+ assert public.worktime_procurement_read(second_sw)->'events'->0 = supplier_event;
+ assert supplier_event->>'buyer_organization_name'='Buyer testing';
  perform set_config('request.jwt.claim.sub',buyer::text,true);
  rev2:=(public.worktime_procurement_command(bw,jsonb_build_object('type','product.revise','product_id',product,'specification','IP67 enclosure','reason','Improved water protection'))->>'id')::uuid;
  begin
@@ -101,13 +115,15 @@ begin
  assert public.worktime_procurement_read(sw)->'events'->0->'sessions'='[]'::jsonb;
  perform set_config('request.jwt.claim.sub',buyer::text,true);
  perform public.worktime_procurement_link(bw,request_id,'negotiation-1');
+ perform set_config('request.jwt.claim.sub',colleague::text,true);
+ perform public.worktime_procurement_successor(second_sw,'negotiation-1','negotiation-2');
  perform set_config('request.jwt.claim.sub',supplier::text,true);
- perform public.worktime_procurement_successor(sw,'negotiation-1','negotiation-2');
  assert public.worktime_workspace(bw) is null;
  supplier_event:=public.worktime_procurement_read(sw)->'events'->0;
  assert jsonb_array_length(supplier_event->'sessions')=2;
  assert supplier_event->'sessions' @> '[{"requisition_id":"negotiation-1"},{"requisition_id":"negotiation-2","parent_requisition_id":"negotiation-1"}]'::jsonb;
  perform set_config('request.jwt.claim.sub',outsider::text,true);
+ perform public.worktime_procurement_successor(outsider_workspace,'negotiation-1','other-successor');
  supplier_event:=public.worktime_procurement_read(outsider_workspace)->'events'->0;
  assert supplier_event->>'id'=event::text;
  assert supplier_event->'relationship_ids'=jsonb_build_array(other_link);
@@ -121,6 +137,8 @@ begin
  assert supplier_event->>'status'='closed';
  assert supplier_event->>'closure_reason' is null;
  assert supplier_event->'history'='[]'::jsonb;
+ perform set_config('request.jwt.claim.sub',colleague::text,true);
+ begin perform public.worktime_procurement_successor(second_sw,'negotiation-2');raise exception 'Closed event re-negotiated from another Supplier workspace';exception when sqlstate 'PT409' then null;end;
  perform set_config('request.jwt.claim.sub',buyer::text,true);
  begin perform public.worktime_procurement_successor(bw,'negotiation-2');raise exception 'Closed event re-negotiated';exception when sqlstate 'PT409' then null;end;
  perform public.worktime_procurement_command(bw,jsonb_build_object('type','event.reopen','event_id',event,'reason','Revisit delivery schedule'));
@@ -137,5 +155,7 @@ begin
  supplier_event:=public.worktime_procurement_read(sw)->'events'->0;
  assert supplier_event->>'id'=event::text;
  assert jsonb_array_length(supplier_event->'sessions')=2;
+ perform set_config('request.jwt.claim.sub',colleague::text,true);
+ assert public.worktime_procurement_read(second_sw)->'events'->0 = supplier_event;
 end;$$;
 rollback;

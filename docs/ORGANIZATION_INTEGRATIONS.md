@@ -15,7 +15,7 @@ The page uses the original workplace's heading, surface, button and editor-form 
 
 The OAuth2 form selects a scope and an existing client or automatic registration. The MCP form selects a verified OAuth2 client; its scope comes from that client. Buyer and Supplier are attributes of list entries. The existing backend contract still supports one OAuth2 client and one MCP connector per role/environment, with independent credentials and verification.
 
-The same organization code can register a Buyer and Supplier client in each environment. Each client has its own role, secret, and retry receipt. Workspaces use the matching role configuration for the active environment. When both environments use the same Negotiator database, clients for the same organization UUID and role access the same requisitions.
+The same organization code can register a Buyer and Supplier client in each environment. Each client has its own role, secret, and retry receipt. Workspaces use the verified OAuth2 client for their organization and role in the active environment. MCP uses the active connector paired with that client. A disable or delete applies to the setup unit in its own environment. When both environments use the same Negotiator database, clients for the same organization UUID and role access the same requisitions.
 
 ## Deployment order
 
