@@ -55,6 +55,7 @@ import type {
 
 import ProcurementModules from "./modules/ProcurementModules";
 import Brand from "./Brand";
+import NegotiationProgress from "./NegotiationProgress";
 import { SettingsPage } from "./OrganizationIntegrations";
 import {
   ownedWorkspaces,
@@ -176,11 +177,20 @@ function WorkspaceSwitcher({
     </div>
   );
 }
-function Badge({ status }: { status: Status }) {
+function Badge({
+  status,
+  runState,
+}: {
+  status: Status;
+  runState?: Requisition["run_state"];
+}) {
+  const failed = status === "NEGOTIATING" && runState === "FAILED";
   return (
-    <span className={`status status-${status.toLowerCase()}`}>
+    <span
+      className={`status status-${failed ? "run-failed" : status.toLowerCase()}`}
+    >
       <i />
-      {statusNames[status]}
+      {failed ? "Run failed" : statusNames[status]}
     </span>
   );
 }
@@ -490,15 +500,23 @@ export default function Workplace({
     chatEnd.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [chat, busy]);
   useEffect(() => {
+    const awaitingQuote =
+      selected?.status === "SUBMITTED" ||
+      selected?.status === "AWAITING_SUPPLIER_QUOTE";
     if (
-      !member ||
       !selected ||
-      !["QUEUED_FOR_NEGOTIATION", "NEGOTIATING"].includes(selected.status)
+      busy ||
+      loading ||
+      (!awaitingQuote &&
+        !["QUEUED_FOR_NEGOTIATION", "NEGOTIATING"].includes(selected.status))
     )
       return;
     let active = true;
+    let checking = false;
     const key = epoch.current;
-    const timer = setInterval(() => {
+    const checkStatus = () => {
+      if (checking || document.hidden) return;
+      checking = true;
       adapter
         .get(member, selected.requisition_id)
         .then((r) => {
@@ -511,13 +529,26 @@ export default function Workplace({
             );
           }
         })
-        .catch(() => {});
-    }, 5000);
+        .catch(() => {})
+        .finally(() => {
+          checking = false;
+        });
+    };
+    const timer = setInterval(checkStatus, awaitingQuote ? 15_000 : 5_000);
+    window.addEventListener("focus", checkStatus);
     return () => {
       active = false;
       clearInterval(timer);
+      window.removeEventListener("focus", checkStatus);
     };
-  }, [adapter, member, selected?.requisition_id, selected?.status]);
+  }, [
+    adapter,
+    member,
+    selected?.requisition_id,
+    selected?.status,
+    busy,
+    loading,
+  ]);
   useEffect(() => {
     const update = () => {
       const route = readRoute(location.hash);
@@ -1169,7 +1200,7 @@ export default function Workplace({
             <div className="eyebrow">{selected.requisition_id}</div>
             <h1>{selected.title?.split(" · ")[0] ?? "Your negotiation"}</h1>
             <div className="detail-meta">
-              <Badge status={selected.status} />
+              <Badge status={selected.status} runState={selected.run_state} />
               <span>Updated {date(selected.updated_at)}</span>
               <button className="text-button" onClick={() => void refresh()}>
                 <RefreshCw size={13} />
@@ -1235,25 +1266,7 @@ export default function Workplace({
               )}
             </div>
           )}
-          {["QUEUED_FOR_NEGOTIATION", "NEGOTIATING"].includes(
-            selected.status,
-          ) && (
-            <div className="next-step">
-              <LoaderCircle className="spin" size={22} />
-              <div>
-                <h3>
-                  {selected.status === "NEGOTIATING"
-                    ? "The conversation is in progress."
-                    : "Ready for the next conversation."}
-                </h3>
-                <p>
-                  {sample
-                    ? "This is a sample queue state. The connected edition receives results from your negotiation service."
-                    : "The negotiation service will publish the outcome and documents when the run completes."}
-                </p>
-              </div>
-            </div>
-          )}
+          <NegotiationProgress requisition={selected} />
           {selected.final_terms && (
             <section className="surface result-surface">
               <div className="section-title">

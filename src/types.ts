@@ -93,6 +93,8 @@ export type Requisition = {
   buyer_org_id: string;
   supplier_org_id: string;
   updated_at: string;
+  flow_run_id?: string | null;
+  run_state?: "CLAIMED" | "RUNNING" | "SUCCEEDED" | "FAILED" | null;
   outcome?: string;
   final_terms?: string | null;
   rounds_used?: number;

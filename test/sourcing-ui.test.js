@@ -4,7 +4,7 @@ import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createServer } from "vite";
 
-test("an open Supplier workspace can refresh and quote a new sourcing request", async (t) => {
+async function setupWorkplace(t) {
   const window = new Window({
     url: "https://companion.example.test/#/app/sourcing",
   });
@@ -37,6 +37,28 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
   const { emptyPrivateSpace } = await vite.ssrLoadModule(
     "/src/private-space.ts",
   );
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  return {
+    window,
+    Workplace,
+    createSampleAdapter,
+    emptyPrivateSpace,
+    host,
+    root,
+  };
+}
+
+test("an open Supplier workspace can refresh and quote a new sourcing request", async (t) => {
+  const {
+    window,
+    Workplace,
+    createSampleAdapter,
+    emptyPrivateSpace,
+    host,
+    root,
+  } = await setupWorkplace(t);
   const adapter = createSampleAdapter();
   const session = await adapter.session();
   const buyer = session.memberships.find(
@@ -94,9 +116,6 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
     });
   }
 
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
   const click = (button) =>
     act(async () =>
       button.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
@@ -182,6 +201,132 @@ test("an open Supplier workspace can refresh and quote a new sourcing request", 
       (await adapter.get(buyer, secondId)).status,
       "AWAITING_SUPPLIER_QUOTE",
     );
+
+    const activeStage = () =>
+      host.querySelector('.negotiation-progress [aria-current="step"]');
+    const refocus = () =>
+      act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.match(activeStage().textContent, /In the queue/);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    t.mock.timers.tick(1501);
+    await refocus();
+    assert.match(
+      activeStage().textContent,
+      /Negotiation in progress.*sample-run-/s,
+    );
+    t.mock.timers.tick(1501);
+    await refocus();
+    assert.match(activeStage().textContent, /Ready for the next conversation/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("both roles see the current negotiation stage and its requisition or flow run ID", async (t) => {
+  const {
+    window,
+    Workplace,
+    createSampleAdapter,
+    emptyPrivateSpace,
+    host,
+    root,
+  } = await setupWorkplace(t);
+  const sample = createSampleAdapter();
+  const session = await sample.session();
+  const requisitionId = "req-progress-fixture";
+  const runId = "quick:negotiation/run-0123";
+
+  try {
+    for (const memberKey of ["acme-buyer", "pacific-supplier"]) {
+      const member = session.memberships.find(({ key }) => key === memberKey);
+      let record = {
+        requisition_id: requisitionId,
+        status: "AWAITING_SUPPLIER_QUOTE",
+        buyer_org_id: "acme-electronics",
+        supplier_org_id: "pacific-components",
+        buyer_opening_ask: "Please quote 500 sensors.",
+        updated_at: new Date().toISOString(),
+      };
+      const adapter = {
+        ...sample,
+        sample: false,
+        list: async () => [{ ...record }],
+        get: async (_, id) => {
+          assert.equal(id, requisitionId);
+          return { ...record };
+        },
+      };
+      await act(async () =>
+        root.render(
+          createElement(Workplace, {
+            key: memberKey,
+            adapter,
+            session,
+            member,
+            initialState: { ...emptyPrivateSpace(), selectedId: requisitionId },
+            onSaveState: () => {},
+          }),
+        ),
+      );
+
+      const progress = host.querySelector(
+        '[aria-label="Negotiation progress"]',
+      );
+      const stages = [...progress.children];
+      const current = () => progress.querySelector('[aria-current="step"]');
+      const states = () => stages.map((stage) => stage.dataset.state);
+      const headings = stages.map(
+        (stage) => stage.querySelector("h2").textContent,
+      );
+      assert.deepEqual(headings, [
+        "In the queue",
+        "Negotiation in progress",
+        "Ready for the next conversation",
+      ]);
+      assert.deepEqual(states(), ["upcoming", "upcoming", "upcoming"]);
+      assert.equal(current(), null);
+      const openingAsk = host.querySelector(".detail-page .surface");
+      assert.match(openingAsk.textContent, /Please quote 500 sensors/);
+      assert.ok(
+        openingAsk.compareDocumentPosition(progress) &
+          window.Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+
+      async function update(details) {
+        record = { ...record, ...details };
+        await act(async () => window.dispatchEvent(new window.Event("focus")));
+      }
+
+      await update({ status: "QUEUED_FOR_NEGOTIATION" });
+      assert.deepEqual(states(), ["active", "upcoming", "upcoming"]);
+      assert.equal(current().querySelector("code").textContent, requisitionId);
+
+      await update({
+        status: "NEGOTIATING",
+        run_state: "CLAIMED",
+        flow_run_id: null,
+      });
+      assert.deepEqual(states(), ["complete", "active", "upcoming"]);
+      assert.match(current().textContent, /Waiting for a run ID/);
+
+      await update({ run_state: "RUNNING", flow_run_id: runId });
+      assert.equal(current().querySelector("code").textContent, runId);
+
+      await update({ run_state: "FAILED" });
+      assert.equal(current().dataset.failed, "true");
+      assert.match(current().textContent, /Negotiation run failed/);
+      assert.equal(current().querySelector("code").textContent, runId);
+      assert.equal(stages[2].dataset.state, "upcoming");
+
+      await update({ status: "AWAITING_HUMAN_REVIEW", run_state: "SUCCEEDED" });
+      assert.deepEqual(states(), ["complete", "complete", "active"]);
+      assert.match(current().textContent, /Ready for the next conversation/);
+      assert.equal(stages[1].querySelector("code").textContent, runId);
+      assert.match(
+        host.querySelector(".decision-bar").textContent,
+        /Review outcome/,
+      );
+    }
   } finally {
     await act(async () => root.unmount());
   }

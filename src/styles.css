@@ -712,7 +712,8 @@ p {
   background: #e5f1ea;
   color: #4b7b60;
 }
-.status-walked_away {
+.status-walked_away,
+.status-run-failed {
   background: #f5edeb;
   color: #ad776c;
 }
@@ -1250,6 +1251,81 @@ p {
 }
 .next-step .primary-button {
   margin-left: auto;
+}
+.negotiation-progress {
+  display: grid;
+  gap: 8px;
+  margin: 24px 0;
+  padding: 0;
+  list-style: none;
+}
+.negotiation-stage {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 12px 15px;
+  border: 1px solid #e3e5e3;
+  border-radius: 11px;
+  background: #f3f4f3;
+  color: #606761;
+}
+.negotiation-stage[data-state="complete"] {
+  --stage-accent: #4a715b;
+  --stage-highlight: #eaf0ec;
+  background: #fff;
+  color: #414943;
+}
+.negotiation-stage[data-state="active"] {
+  --stage-accent: #356d51;
+  --stage-highlight: #dfede4;
+  background: #eff6f1;
+  border-color: #98b9a5;
+  box-shadow: inset 3px 0 var(--stage-accent);
+  color: #244d37;
+}
+.negotiation-stage[data-failed="true"] {
+  --stage-accent: #90453a;
+  --stage-highlight: #f5e3df;
+  background: #fbf1ef;
+  border-color: #d9a99f;
+  color: #773d33;
+}
+.negotiation-stage-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--stage-highlight, #e7e9e7);
+  color: var(--stage-accent, #646c66);
+}
+.negotiation-stage-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  min-height: 32px;
+}
+.negotiation-stage-heading h2 {
+  font-size: 0.95rem;
+}
+.negotiation-stage-current {
+  margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--stage-highlight);
+  color: var(--stage-accent);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.negotiation-stage p {
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.negotiation-stage code {
+  margin-inline-start: 4px;
+  font-size: 0.75rem;
 }
 .document-list {
   display: grid;

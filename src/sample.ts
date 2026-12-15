@@ -47,6 +47,8 @@ const initial = () => ({
       buyer_org_id: "acme-electronics",
       supplier_org_id: "pacific-components",
       updated_at: new Date().toISOString(),
+      flow_run_id: "sample-run-PCB-5410",
+      run_state: "SUCCEEDED",
       buyer_opening_ask:
         "1,200 units per week. Explore price, order lot and freight together, with a maximum annual cost of USD 97,500.",
       outcome: "PRELIMINARY_AGREEMENT",
@@ -178,15 +180,22 @@ export function createSampleAdapter(): Adapter {
         ["QUEUED_FOR_NEGOTIATION", "NEGOTIATING"].includes(r.status) &&
         Date.now() - Date.parse(r.updated_at) > 1500
       ) {
-        r.status = "AWAITING_HUMAN_REVIEW";
-        r.outcome = "PRELIMINARY_AGREEMENT";
-        r.final_terms =
-          "SAMPLE PROPOSAL — review the captured specification, quantity, delivery and commercial assumptions before approval. This simulated result is not an external supplier commitment.";
-        r.rounds_used = 4;
-        r.buyer_brief_url =
-          r.supplier_brief_url =
-          r.draft_agreement_url =
-            "sample";
+        if (r.status === "QUEUED_FOR_NEGOTIATION") {
+          r.status = "NEGOTIATING";
+          r.run_state = "RUNNING";
+          r.flow_run_id = `sample-run-${crypto.randomUUID().slice(0, 8)}`;
+        } else {
+          r.status = "AWAITING_HUMAN_REVIEW";
+          r.run_state = "SUCCEEDED";
+          r.outcome = "PRELIMINARY_AGREEMENT";
+          r.final_terms =
+            "SAMPLE PROPOSAL — review the captured specification, quantity, delivery and commercial assumptions before approval. This simulated result is not an external supplier commitment.";
+          r.rounds_used = 4;
+          r.buyer_brief_url =
+            r.supplier_brief_url =
+            r.draft_agreement_url =
+              "sample";
+        }
         r.updated_at = new Date().toISOString();
         save();
       }
@@ -244,6 +253,9 @@ export function createSampleAdapter(): Adapter {
           requisition_id: `sample-${crypto.randomUUID().slice(0, 8)}`,
           renegotiated_from_id: id,
           status: "QUEUED_FOR_NEGOTIATION" as Status,
+          flow_run_id: null,
+          run_state: null,
+          updated_at: new Date().toISOString(),
           outcome: undefined,
           final_terms: null,
           buyer_brief_url: null,
