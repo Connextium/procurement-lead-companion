@@ -56,8 +56,34 @@ test("no Auth configuration exposes only a signed-out session and blocks protect
   const { request } = await start(t, { authFactory: undefined });
   const session = await (await request("/api/session")).json();
   assert.equal(session.google_enabled, false);
+  assert.equal(session.demo_enabled, false);
   assert.equal(session.user, null);
   assert.equal((await request("/api/requisitions")).status, 503);
+});
+
+test("the session enables demo sign-in only in the active staging environment", async (t) => {
+  for (const [configuration, demoEnabled] of [
+    [
+      {
+        INTEGRATION_ENVIRONMENT: "production",
+        VERCEL_ENV: "preview",
+        VITE_SAMPLE_MODE: "true",
+      },
+      false,
+    ],
+    [{ INTEGRATION_ENVIRONMENT: "staging" }, true],
+    [{ VERCEL_ENV: "preview" }, true],
+    [{}, false],
+  ]) {
+    const { request } = await start(t, { env: { ...env, ...configuration } });
+    for (const Cookie of ["", "session=valid"]) {
+      const response = await request("/api/session", { headers: { Cookie } });
+      assert.equal(response.status, 200);
+      const session = await response.json();
+      assert.equal(session.demo_enabled, demoEnabled);
+      assert.equal(session.google_enabled, true);
+    }
+  }
 });
 
 test("Google login starts a PKCE flow with secure HTTP-only cookies and a fixed callback", async (t) => {

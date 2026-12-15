@@ -1,19 +1,30 @@
 import type {
   Adapter,
   Member,
+  Session,
   WorkspaceActions,
   IntegrationActions,
 } from "./types";
-export function createLiveAdapter(): Adapter & {
+
+export const signedOutSession: Session = {
+  user: null,
+  memberships: [],
+  google_enabled: false,
+  demo_enabled: false,
+  advisor_enabled: false,
+  billing_enabled: false,
+};
+
+export function createLiveAdapter({ standaloneDemo = false } = {}): Adapter & {
   workspaceActions: WorkspaceActions;
   integrationActions: IntegrationActions;
 } {
-  async function request(
+  function fetchWorkspace(
     path: string,
     member?: Member,
     options: RequestInit = {},
   ) {
-    const r = await fetch(`/api${path}`, {
+    return fetch(`/api${path}`, {
       credentials: "same-origin",
       ...options,
       headers: {
@@ -23,11 +34,16 @@ export function createLiveAdapter(): Adapter & {
       },
       signal: AbortSignal.timeout(60000),
     });
+  }
+  async function checkedResponse(r: Response) {
     if (!r.ok) {
       const body = await r.json().catch(() => null);
       throw new Error(body?.message ?? "The request could not be completed.");
     }
     return r;
+  }
+  async function request(path: string, member?: Member, options?: RequestInit) {
+    return checkedResponse(await fetchWorkspace(path, member, options));
   }
   const change = async (path: string, body?: object, method = "POST") => {
     await request(path, undefined, {
@@ -133,8 +149,14 @@ export function createLiveAdapter(): Adapter & {
     },
     agents: async (m) => (await (await request("/agents", m)).json()).agents,
     session: async () => {
-      const r = await request("/session");
-      return r.json();
+      const r = await fetchWorkspace("/session");
+      if (
+        standaloneDemo &&
+        (r.status === 404 ||
+          (r.ok && r.headers.get("Content-Type")?.startsWith("text/html")))
+      )
+        return { ...signedOutSession, demo_enabled: true };
+      return (await checkedResponse(r)).json();
     },
     list: async (m) =>
       (await (await request("/requisitions", m)).json()).requisitions,

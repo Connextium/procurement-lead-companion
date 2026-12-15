@@ -67,11 +67,16 @@ export function createWorkspaceApp({
     env,
   });
   const authConfigured = !!(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
-  const advisorConfigured = !!(
-    env.ADVISOR_API_KEY &&
-    env.ADVISOR_MODEL &&
-    env.ADVISOR_API_ORIGIN
-  );
+  const sessionCapabilities = {
+    google_enabled: authConfigured || !!authFactory,
+    demo_enabled: organizationIntegrations.activeEnvironment === "staging",
+    advisor_enabled: !!(
+      env.ADVISOR_API_KEY &&
+      env.ADVISOR_MODEL &&
+      env.ADVISOR_API_ORIGIN
+    ),
+    billing_enabled: false,
+  };
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -182,9 +187,7 @@ export function createWorkspaceApp({
       return res.json({
         user: null,
         memberships: [],
-        google_enabled: false,
-        advisor_enabled: advisorConfigured,
-        billing_enabled: false,
+        ...sessionCapabilities,
       });
     const client = auth(req, res);
     const { data, error } = await client.auth.getUser();
@@ -192,9 +195,7 @@ export function createWorkspaceApp({
       return res.json({
         user: null,
         memberships: [],
-        google_enabled: true,
-        advisor_enabled: advisorConfigured,
-        billing_enabled: false,
+        ...sessionCapabilities,
       });
     const managed = await readWorktimeDirectory(client);
     const legacy = members[data.user.id] ?? [];
@@ -223,9 +224,7 @@ export function createWorkspaceApp({
             managed.outgoing_organization_requests,
         },
       }),
-      google_enabled: true,
-      advisor_enabled: advisorConfigured,
-      billing_enabled: false,
+      ...sessionCapabilities,
     });
   });
   app.get("/api/auth/google", async (req, res) => {

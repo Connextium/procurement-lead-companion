@@ -83,6 +83,7 @@ export type Session = {
   user: { id: string; email?: string; name: string } | null;
   memberships: Member[];
   google_enabled: boolean;
+  demo_enabled: boolean;
   advisor_enabled: boolean;
   billing_enabled: boolean;
   workspace_directory?: WorkspaceDirectory;

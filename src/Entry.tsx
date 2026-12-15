@@ -23,7 +23,7 @@ import {
 import Brand from "./Brand";
 import Workplace from "./App";
 import { SettingsPage } from "./OrganizationIntegrations";
-import { createLiveAdapter } from "./api";
+import { createLiveAdapter, signedOutSession } from "./api";
 import { createSampleAdapter } from "./sample";
 import {
   clearDemoSession,
@@ -40,7 +40,7 @@ import {
   readRoute,
   type EntryRoute,
 } from "./workspaces";
-import type { Session, WorkspaceActions } from "./types";
+import type { Adapter, Session, WorkspaceActions } from "./types";
 import WorkspaceManagement, { type WorkspaceTask } from "./WorkspaceManagement";
 import MarketingPage, {
   marketingSections,
@@ -51,14 +51,18 @@ import MarketingPage, {
 import "./entry.css";
 import "./marketing.css";
 
-const demoBuild = import.meta.env.VITE_SAMPLE_MODE === "true";
-const signedOut: Session = {
-  user: null,
-  memberships: [],
-  google_enabled: false,
-  advisor_enabled: false,
-  billing_enabled: false,
+const standaloneDemo = import.meta.env.VITE_SAMPLE_MODE === "true";
+type ActiveDemoSession = {
+  auth: DemoSession;
+  adapter: Adapter;
+  session: Session;
 };
+
+async function loadDemoSession(auth: DemoSession): Promise<ActiveDemoSession> {
+  const adapter = createSampleAdapter();
+  return { auth, adapter, session: await adapter.session() };
+}
+
 function storage(name: "localStorage" | "sessionStorage"): StoragePort | null {
   try {
     return window[name];
@@ -95,24 +99,25 @@ function GoogleIcon() {
 
 export default function Entry() {
   const sessionStorage = useMemo(() => storage("sessionStorage"), []);
-  const demoAdapter = useMemo(() => createSampleAdapter(), []),
-    liveAdapter = useMemo(() => createLiveAdapter(), []);
+  const liveAdapter = useMemo(() => createLiveAdapter({ standaloneDemo }), []);
   const [route, setRoute] = useState(() => readRoute(location.hash));
-  const [demoAuth, setDemoAuth] = useState<DemoSession | null>(() =>
-    readDemoSession(sessionStorage),
-  );
-  const [demoSession, setDemoSession] = useState<Session | null>(null),
-    [liveSession, setLiveSession] = useState<Session>(signedOut);
-  const [loading, setLoading] = useState(!demoBuild || !!demoAuth),
+  const [demoSession, setDemoSession] = useState<ActiveDemoSession | null>(
+      null,
+    ),
+    [liveSession, setLiveSession] = useState<Session>(signedOutSession);
+  const [loading, setLoading] = useState(true),
     [signingIn, setSigningIn] = useState(false),
     [error, setError] = useState(() =>
       new URLSearchParams(location.search).get("auth") === "failed"
         ? "Google sign-in could not be completed. Please try again."
         : "",
     );
-  const [memberKey, setMemberKey] = useState(demoAuth?.memberKey ?? "");
-  const session = demoAuth ? demoSession : liveSession;
-  const adapter = demoAuth ? demoAdapter : liveAdapter;
+  const [memberKey, setMemberKey] = useState("");
+  const demoEnabled = liveSession.demo_enabled === true;
+  const demoBuild = standaloneDemo && demoEnabled;
+  const demo = demoEnabled ? demoSession : null;
+  const session = demo?.session ?? (demoBuild ? signedOutSession : liveSession);
+  const adapter = demo?.adapter ?? liveAdapter;
   const member = session?.memberships.find((m) => m.key === memberKey);
   const signedIn = !!session?.user;
   const stage = entryStage(route, signedIn, !!member);
@@ -139,34 +144,34 @@ export default function Entry() {
   }, []);
   useEffect(() => {
     let active = true;
-    if (demoAuth) {
-      setLoading(true);
-      demoAdapter
-        .session()
-        .then((s) => {
-          if (active) setDemoSession(s);
-        })
-        .catch((e) => active && setError(e.message))
-        .finally(() => active && setLoading(false));
-    } else if (!demoBuild) {
-      setLoading(true);
-      liveAdapter
-        .session()
-        .then((s) => {
-          if (!active) return;
-          setLiveSession(s);
-          if (s.user && !location.hash) navigate("/workspaces");
-        })
-        .catch((e) => active && setError(e.message))
-        .finally(() => active && setLoading(false));
-    } else {
-      setLoading(false);
-      setDemoSession(null);
+    async function loadSession() {
+      const live = await liveAdapter.session();
+      if (!active) return;
+      const demoAllowed = live.demo_enabled === true;
+      const saved = demoAllowed ? readDemoSession(sessionStorage) : null;
+      if (saved) {
+        const demo = await loadDemoSession(saved);
+        if (!active) return;
+        setDemoSession(demo);
+        setMemberKey(saved.memberKey ?? "");
+      }
+      if (!demoAllowed) clearDemoSession(sessionStorage);
+      setLiveSession(live);
+      if (
+        !saved &&
+        !(standaloneDemo && demoAllowed) &&
+        live.user &&
+        !location.hash
+      )
+        navigate("/workspaces");
     }
+    void loadSession()
+      .catch((e) => active && setError(e.message))
+      .finally(() => active && setLoading(false));
     return () => {
       active = false;
     };
-  }, [demoAuth?.startedAt, demoAdapter, liveAdapter]);
+  }, [liveAdapter, sessionStorage]);
   useEffect(() => {
     if (loading) return;
     if (
@@ -178,16 +183,15 @@ export default function Entry() {
       location.replace("#/workspaces");
   }, [loading, route, signedIn, member]);
   async function simulateLogin() {
-    if (signingIn) return;
+    if (!demoEnabled || signingIn) return;
     setSigningIn(true);
     setError("");
     try {
       await new Promise((resolve) => setTimeout(resolve, 650));
-      const result = await demoAdapter.session();
       const state: DemoSession = { version: 1, startedAt: Date.now() };
+      const result = await loadDemoSession(state);
       saveDemoSession(sessionStorage, state);
       setDemoSession(result);
-      setDemoAuth(state);
       setMemberKey("");
       navigate("/workspaces");
     } catch (e) {
@@ -203,10 +207,10 @@ export default function Entry() {
       return;
     }
     setMemberKey(key);
-    if (demoAuth) {
-      const state = { ...demoAuth, memberKey: key };
-      saveDemoSession(sessionStorage, state);
-      setDemoAuth(state);
+    if (demo) {
+      const auth = { ...demo.auth, memberKey: key };
+      saveDemoSession(sessionStorage, auth);
+      setDemoSession({ ...demo, auth });
     }
     navigate(`/app/${spaceStore.read(next).page}`);
   }
@@ -218,9 +222,8 @@ export default function Entry() {
     );
   }
   async function signOut() {
-    if (demoAuth) {
+    if (demo) {
       clearDemoSession(sessionStorage);
-      setDemoAuth(null);
       setDemoSession(null);
     } else {
       await liveAdapter.logout();
@@ -254,7 +257,7 @@ export default function Entry() {
         onChangeSpace={chooseSpace}
         onChooseWorkspace={() => navigate("/workspaces")}
         onSignOut={signOut}
-        settingsActions={!demoAuth ? liveAdapter.integrationActions : undefined}
+        settingsActions={!demo ? liveAdapter.integrationActions : undefined}
         onSettingsRefresh={refreshLiveSession}
       />
     );
@@ -287,6 +290,7 @@ export default function Entry() {
       ) : stage === "login" ? (
         <Login
           demoBuild={demoBuild}
+          demoEnabled={demoEnabled}
           googleEnabled={liveSession.google_enabled}
           checkingSession={loading}
           signedIn={signedIn}
@@ -296,7 +300,7 @@ export default function Entry() {
           error={error}
         />
       ) : stage === "settings" && session?.user ? (
-        demoAuth ? (
+        demo ? (
           <section className="settings-page">
             <h1>Settings</h1>
             <p>Sign in with your account to manage organization connections.</p>
@@ -327,7 +331,7 @@ export default function Entry() {
           onSignOut={() => void signOut().catch((e) => setError(e.message))}
           error={error}
           management={
-            demoAuth
+            demo
               ? undefined
               : {
                   actions: liveAdapter.workspaceActions,
@@ -516,6 +520,7 @@ function PublicLayout({
 
 function Login({
   demoBuild,
+  demoEnabled,
   googleEnabled,
   checkingSession,
   signedIn,
@@ -525,6 +530,7 @@ function Login({
   error,
 }: {
   demoBuild: boolean;
+  demoEnabled: boolean;
   googleEnabled: boolean;
   checkingSession: boolean;
   signedIn: boolean;
@@ -610,16 +616,20 @@ function Login({
                       ? "Your organization assigns access after sign-in."
                       : "Google sign-in is currently unavailable."}
                 </p>
-                <div className="login-divider">
-                  <span>or explore the preview</span>
-                </div>
-                <button
-                  className="soft-button"
-                  onClick={onDemo}
-                  disabled={busy}
-                >
-                  Continue with a demo profile
-                </button>
+                {demoEnabled && (
+                  <>
+                    <div className="login-divider">
+                      <span>or explore the preview</span>
+                    </div>
+                    <button
+                      className="soft-button"
+                      onClick={onDemo}
+                      disabled={busy}
+                    >
+                      Continue with a demo profile
+                    </button>
+                  </>
+                )}
               </>
             )}
           </>

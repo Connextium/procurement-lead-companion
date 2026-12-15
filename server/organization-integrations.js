@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { activeIntegrationEnvironment } from "../shared/integration-environment.js";
 import { AppError } from "./contracts.js";
 import { createNegotiator } from "./negotiator.js";
 import {
@@ -95,8 +96,7 @@ export function createOrganizationIntegrations({
       : null);
   const policy = endpointPolicy(env, { fetcher, lookup });
   const activeEnvironment = environment.parse(
-    env.INTEGRATION_ENVIRONMENT ??
-      (env.VERCEL_ENV === "preview" ? "staging" : "production"),
+    activeIntegrationEnvironment(env),
   );
   const records = new WeakMap();
   const adapters = new Map();

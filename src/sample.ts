@@ -169,6 +169,7 @@ export function createSampleAdapter(): Adapter {
       },
       memberships: members,
       google_enabled: false,
+      demo_enabled: true,
       advisor_enabled: false,
       billing_enabled: false,
     }),

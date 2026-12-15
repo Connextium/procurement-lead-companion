@@ -23,12 +23,12 @@ npm run build
 npm start
 ```
 
-The Node gateway serves the application at `http://localhost:3100`. Without Auth settings, the live login option remains unavailable; **Continue with a demo profile** opens the complete sample journey.
+The Node gateway serves the application at `http://localhost:3100`. Set `INTEGRATION_ENVIRONMENT=staging` to enable **Continue with a demo profile**. Production uses Google sign-in, which requires the Auth settings.
 
 For a static review build whose Google button simulates the workflow:
 
 ```sh
-VITE_SAMPLE_MODE=true npm run build
+INTEGRATION_ENVIRONMENT=staging VITE_SAMPLE_MODE=true npm run build
 ```
 
 For frontend development, run the Node server and Vite in separate terminals. Set `APP_ORIGIN=http://localhost:5173` before starting the server, then open Vite's URL. Vite proxies `/api` to port 3100; the mutation origin must match `APP_ORIGIN` exactly.
