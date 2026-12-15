@@ -50,7 +50,7 @@ async function setupWorkplace(t) {
   };
 }
 
-test("a Supplier can open a shared sourcing event and quote its linked negotiation", async (t) => {
+test("a Supplier can open a shared sourcing event and quote its negotiation", async (t) => {
   const {
     window,
     Workplace,
@@ -165,6 +165,10 @@ test("a Supplier can open a shared sourcing event and quote its linked negotiati
       "The shared event appears before a negotiation starts",
     );
     await click(eventRow(event.title));
+    assert.equal(
+      eventDetails().querySelector("h3").textContent,
+      "Negotiations",
+    );
     assert.match(
       eventDetails().textContent,
       /Please quote delivery of 500 sensors/,
@@ -185,9 +189,10 @@ test("a Supplier can open a shared sourcing event and quote its linked negotiati
     const id = await startRequest(event);
     assert.equal(requestRow(id), undefined);
     await click(button("Refresh module"));
-    assert.ok(
-      eventDetails().textContent.includes(id),
-      "The event shows its linked requisition ID",
+    assert.equal(
+      eventDetails().querySelector(".module-session p").textContent,
+      id,
+      "The negotiation row shows the requisition ID",
     );
     const row = requestRow(id);
     assert.ok(row, "Refreshing Sourcing shows the buyer's new request");

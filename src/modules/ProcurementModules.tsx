@@ -903,9 +903,7 @@ export default function ProcurementModules({
                 </details>
               ))}
               <h3>
-                {buyer
-                  ? "Supplier negotiations & documents"
-                  : "Linked negotiations"}
+                {buyer ? "Supplier negotiations & documents" : "Negotiations"}
               </h3>
               {event.sessions.length ? (
                 event.sessions.map((s) => {
@@ -919,7 +917,8 @@ export default function ProcurementModules({
                             : customerName(event)}
                         </strong>
                         <p>
-                          {id ?? "Start request recorded"} · {s.status}
+                          {id ?? "Start request recorded"}
+                          {s.status !== "linked" && ` · ${s.status}`}
                           {s.parent_requisition_id &&
                             ` · Follows ${s.parent_requisition_id}`}
                         </p>
