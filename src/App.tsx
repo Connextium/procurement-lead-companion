@@ -21,7 +21,6 @@ import {
   Check,
   Search,
   SlidersHorizontal,
-  Clock,
   Download,
   RefreshCw,
   LogOut,
@@ -503,12 +502,17 @@ export default function Workplace({
     const awaitingQuote =
       selected?.status === "SUBMITTED" ||
       selected?.status === "AWAITING_SUPPLIER_QUOTE";
+    const queuedOrRunning =
+      selected?.status === "QUEUED_FOR_NEGOTIATION" ||
+      selected?.status === "NEGOTIATING";
     if (
+      !connected ||
       !selected ||
       busy ||
       loading ||
       (!awaitingQuote &&
-        !["QUEUED_FOR_NEGOTIATION", "NEGOTIATING"].includes(selected.status))
+        !queuedOrRunning &&
+        selected.status !== "AWAITING_HUMAN_REVIEW")
     )
       return;
     let active = true;
@@ -534,7 +538,7 @@ export default function Workplace({
           checking = false;
         });
     };
-    const timer = setInterval(checkStatus, awaitingQuote ? 15_000 : 5_000);
+    const timer = setInterval(checkStatus, queuedOrRunning ? 5_000 : 15_000);
     window.addEventListener("focus", checkStatus);
     return () => {
       active = false;
@@ -544,6 +548,7 @@ export default function Workplace({
   }, [
     adapter,
     member,
+    connected,
     selected?.requisition_id,
     selected?.status,
     busy,
@@ -1239,34 +1244,12 @@ export default function Workplace({
               <p className="preserve">{selected.buyer_opening_ask}</p>
             </section>
           )}
-          {selected.status === "AWAITING_SUPPLIER_QUOTE" && (
-            <div className="next-step">
-              <Clock size={22} />
-              <div>
-                <h3>
-                  {member?.scope === "supplier"
-                    ? "Your perspective is next."
-                    : "A little room for the supplier."}
-                </h3>
-                <p>
-                  {member?.scope === "supplier"
-                    ? "Add your private mandate and a shared opening quote."
-                    : "The supplier can respond with an opening quote and their private mandate."}
-                </p>
-              </div>
-              {member?.scope === "supplier" && (
-                <button
-                  className="primary-button"
-                  onClick={() => {
-                    setModal("quote");
-                  }}
-                >
-                  Prepare quote
-                </button>
-              )}
-            </div>
-          )}
-          <NegotiationProgress requisition={selected} />
+          <NegotiationProgress
+            requisition={selected}
+            onPrepareQuote={
+              member.scope === "supplier" ? () => setModal("quote") : undefined
+            }
+          />
           {selected.final_terms && (
             <section className="surface result-surface">
               <div className="section-title">

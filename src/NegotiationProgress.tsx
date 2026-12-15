@@ -2,30 +2,63 @@ import {
   Check,
   CircleAlert,
   Clock,
+  FileText,
   LoaderCircle,
   MessageSquare,
 } from "lucide-react";
 import type { Requisition, Status } from "./types";
 
 const currentStage: Record<Status, number> = {
-  SUBMITTED: -1,
-  AWAITING_SUPPLIER_QUOTE: -1,
-  QUEUED_FOR_NEGOTIATION: 0,
-  NEGOTIATING: 1,
-  AWAITING_HUMAN_REVIEW: 2,
+  SUBMITTED: 0,
+  AWAITING_SUPPLIER_QUOTE: 0,
+  QUEUED_FOR_NEGOTIATION: 1,
+  NEGOTIATING: 2,
+  AWAITING_HUMAN_REVIEW: 3,
   AGREED: 3,
   WALKED_AWAY: 3,
   RENEGOTIATING: 3,
 };
 
+const decisionStageTitles: Partial<Record<Status, string>> = {
+  AGREED: "Agreement recorded",
+  WALKED_AWAY: "Negotiation closed",
+  RENEGOTIATING: "Follow-up conversation started",
+};
+
 export default function NegotiationProgress({
   requisition,
+  onPrepareQuote,
 }: {
   requisition: Requisition;
+  onPrepareQuote?: () => void;
 }) {
   const { status, requisition_id, flow_run_id, run_state } = requisition;
+  const activeStage = currentStage[status];
   const failed = status === "NEGOTIATING" && run_state === "FAILED";
   const stages = [
+    {
+      id: "quote",
+      title: "Opening quote",
+      icon: FileText,
+      detail: activeStage === 0 && (
+        <>
+          <p>
+            {onPrepareQuote
+              ? "Add your private mandate and a shared opening quote."
+              : "Waiting for the supplier’s opening quote."}
+          </p>
+          {onPrepareQuote && (
+            <button
+              type="button"
+              className="primary-button"
+              onClick={onPrepareQuote}
+            >
+              Prepare quote
+            </button>
+          )}
+        </>
+      ),
+    },
     {
       id: "queue",
       title: "In the queue",
@@ -50,7 +83,7 @@ export default function NegotiationProgress({
     },
     {
       id: "ready",
-      title: "Ready for the next conversation",
+      title: decisionStageTitles[status] ?? "Ready for the next conversation",
       icon: MessageSquare,
       detail: status === "AWAITING_HUMAN_REVIEW" && (
         <p>Review the outcome and documents below.</p>
@@ -65,8 +98,8 @@ export default function NegotiationProgress({
       role="list"
     >
       {stages.map(({ id, title, icon: Icon, detail }, index) => {
-        const current = index === currentStage[status];
-        const complete = index < currentStage[status];
+        const current = index === activeStage;
+        const complete = index < activeStage;
         return (
           <li
             className="negotiation-stage"

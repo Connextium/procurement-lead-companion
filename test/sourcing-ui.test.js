@@ -281,7 +281,8 @@ test("both roles see the current negotiation stage and its requisition or flow r
       const member = session.memberships.find(({ key }) => key === memberKey);
       let record = {
         requisition_id: requisitionId,
-        status: "AWAITING_SUPPLIER_QUOTE",
+        status:
+          member.scope === "supplier" ? "SUBMITTED" : "AWAITING_SUPPLIER_QUOTE",
         buyer_org_id: "acme-electronics",
         supplier_org_id: "pacific-components",
         buyer_opening_ask: "Please quote 500 sensors.",
@@ -319,12 +320,22 @@ test("both roles see the current negotiation stage and its requisition or flow r
         (stage) => stage.querySelector("h2").textContent,
       );
       assert.deepEqual(headings, [
+        "Opening quote",
         "In the queue",
         "Negotiation in progress",
         "Ready for the next conversation",
       ]);
-      assert.deepEqual(states(), ["upcoming", "upcoming", "upcoming"]);
-      assert.equal(current(), null);
+      assert.deepEqual(states(), [
+        "active",
+        "upcoming",
+        "upcoming",
+        "upcoming",
+      ]);
+      assert.equal(current().querySelector("h2").textContent, "Opening quote");
+      assert.equal(
+        current().querySelector("button")?.textContent,
+        member.scope === "supplier" ? "Prepare quote" : undefined,
+      );
       const openingAsk = host.querySelector(".detail-page .surface");
       assert.match(openingAsk.textContent, /Please quote 500 sensors/);
       assert.ok(
@@ -338,7 +349,12 @@ test("both roles see the current negotiation stage and its requisition or flow r
       }
 
       await update({ status: "QUEUED_FOR_NEGOTIATION" });
-      assert.deepEqual(states(), ["active", "upcoming", "upcoming"]);
+      assert.deepEqual(states(), [
+        "complete",
+        "active",
+        "upcoming",
+        "upcoming",
+      ]);
       assert.equal(current().querySelector("code").textContent, requisitionId);
 
       await update({
@@ -346,7 +362,12 @@ test("both roles see the current negotiation stage and its requisition or flow r
         run_state: "CLAIMED",
         flow_run_id: null,
       });
-      assert.deepEqual(states(), ["complete", "active", "upcoming"]);
+      assert.deepEqual(states(), [
+        "complete",
+        "complete",
+        "active",
+        "upcoming",
+      ]);
       assert.match(current().textContent, /Waiting for a run ID/);
 
       await update({ run_state: "RUNNING", flow_run_id: runId });
@@ -356,15 +377,32 @@ test("both roles see the current negotiation stage and its requisition or flow r
       assert.equal(current().dataset.failed, "true");
       assert.match(current().textContent, /Negotiation run failed/);
       assert.equal(current().querySelector("code").textContent, runId);
-      assert.equal(stages[2].dataset.state, "upcoming");
+      assert.equal(stages[3].dataset.state, "upcoming");
 
       await update({ status: "AWAITING_HUMAN_REVIEW", run_state: "SUCCEEDED" });
-      assert.deepEqual(states(), ["complete", "complete", "active"]);
+      assert.deepEqual(states(), [
+        "complete",
+        "complete",
+        "complete",
+        "active",
+      ]);
       assert.match(current().textContent, /Ready for the next conversation/);
-      assert.equal(stages[1].querySelector("code").textContent, runId);
+      assert.equal(stages[2].querySelector("code").textContent, runId);
       assert.match(
         host.querySelector(".decision-bar").textContent,
         /Review outcome/,
+      );
+
+      await update({ status: "AGREED" });
+      assert.deepEqual(states(), [
+        "complete",
+        "complete",
+        "complete",
+        "active",
+      ]);
+      assert.equal(
+        current().querySelector("h2").textContent,
+        "Agreement recorded",
       );
     }
   } finally {

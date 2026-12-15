@@ -1227,31 +1227,6 @@ p {
   color: #777;
   font-size: 0.86rem;
 }
-.next-step {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  background: #f0f0f0;
-  border: 1px solid #e4e4e4;
-  padding: 23px;
-  border-radius: 12px;
-  margin: 25px 0;
-  color: #999;
-}
-.next-step svg {
-  flex-shrink: 0;
-}
-.next-step h3 {
-  font-size: 0.95rem;
-  color: #666;
-  margin-bottom: 7px;
-}
-.next-step p {
-  font-size: 0.8rem;
-}
-.next-step .primary-button {
-  margin-left: auto;
-}
 .negotiation-progress {
   display: grid;
   gap: 8px;
@@ -1326,6 +1301,9 @@ p {
 .negotiation-stage code {
   margin-inline-start: 4px;
   font-size: 0.75rem;
+}
+.negotiation-stage .primary-button {
+  margin-top: 10px;
 }
 .document-list {
   display: grid;
@@ -2573,18 +2551,6 @@ p {
   .surface .section-title {
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .next-step {
-    flex-wrap: wrap;
-    padding: 20px;
-    gap: 13px;
-  }
-  .next-step > div {
-    flex: 1;
-    min-width: 200px;
-  }
-  .next-step .primary-button {
-    margin-left: 35px;
   }
   .decision-bar .primary-button,
   .decision-bar .soft-button {

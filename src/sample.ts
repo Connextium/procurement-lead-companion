@@ -222,7 +222,10 @@ export function createSampleAdapter(): Adapter {
     },
     quote: async (m, id, _data) => {
       const r = find(m, id);
-      if (m.scope !== "supplier" || r.status !== "AWAITING_SUPPLIER_QUOTE")
+      if (
+        m.scope !== "supplier" ||
+        !["SUBMITTED", "AWAITING_SUPPLIER_QUOTE"].includes(r.status)
+      )
         throw Error("This requisition is not awaiting your quote.");
       if (state.balance < 10) throw Error("Not enough sample credits.");
       state.balance -= 10;
