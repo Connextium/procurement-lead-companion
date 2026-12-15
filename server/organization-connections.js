@@ -336,6 +336,7 @@ export function createOrganizationIntegrations(options = {}) {
               name: org.name,
               request_id: c.settings.request_id,
               scope,
+              environment: input.environment,
             }),
             signal: AbortSignal.timeout(20000),
           },
@@ -352,7 +353,7 @@ export function createOrganizationIntegrations(options = {}) {
           response.status === 409 ? 409 : 502,
           "registration_failed",
           response.status === 409
-            ? "Organization code or registration is already in use. Contact the administrator to reconcile it."
+            ? `The organization code or OAuth2 registration is already in use in ${input.environment}. Contact the administrator to reconcile it.`
             : "Registration could not complete. Check backend configuration and retry this unit.",
         );
       const result = z
@@ -362,17 +363,19 @@ export function createOrganizationIntegrations(options = {}) {
           client_id: z.string().min(1).max(200),
           client_secret: z.string().min(20).max(8000),
           scope: role,
+          environment: environment.optional(),
         })
         .parse(await response.json());
       if (
         result.org_id !== org.id ||
         result.org_code !== org.code ||
-        result.scope !== scope
+        result.scope !== scope ||
+        result.environment !== input.environment
       )
         throw new AppError(
           502,
           "organization_mismatch",
-          "Backend registration did not match this organization and role.",
+          "Backend registration did not match this organization, role, and environment.",
         );
       let saved;
       try {

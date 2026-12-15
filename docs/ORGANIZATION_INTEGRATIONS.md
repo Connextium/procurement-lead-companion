@@ -15,11 +15,11 @@ The page uses the original workplace's heading, surface, button and editor-form 
 
 The OAuth2 form selects a scope and an existing client or automatic registration. The MCP form selects a verified OAuth2 client; its scope comes from that client. Buyer and Supplier are attributes of list entries. The existing backend contract still supports one OAuth2 client and one MCP connector per role/environment, with independent credentials and verification.
 
-Organization identity is registered once in the Negotiator backend. Role registration creates one client per role, each with its own retry receipt. The two clients cannot acquire the opposite role. Both connectors may use the same `/mcp` server URL; their credentials, authorization contexts and lifecycle state remain separate. Workspaces inherit only their own organization's matching role configuration.
+The same organization code can register a Buyer and Supplier client in each environment. Each client has its own role, secret, and retry receipt. Workspaces use the matching role configuration for the active environment. When both environments use the same Negotiator database, clients for the same organization UUID and role access the same requisitions.
 
 ## Deployment order
 
-1. Apply the backend migration `20261214000200_organization_registration.sql` to the Negotiator database. Deploy the backend's trusted registration endpoint and authenticated `/v1/integration/identity` endpoint.
+1. Apply the Negotiator migrations through `20261215000100_organization_registration_environments.sql`. Deploy the backend before deploying the Companion gateway that sends the selected environment.
 2. Apply the existing `20261214000100_organization_integrations.sql`, then `20261214000200_organization_connection_units.sql` and `20261214000300_connection_unit_crud.sql`, to the **Companion Auth database**. These are separate from the Negotiator database.
 3. Configure the gateway settings below, then deploy the UI/gateway. Use isolated organizations to verify both roles before real sourcing work.
 
@@ -36,8 +36,8 @@ Keep these values server-side without a `VITE_` prefix. Registration does not us
 
 ## Owner workflow
 
-1. Select the organization and Production or Staging. The panel identifies the active application environment. Use a separate backend origin/database for staging; the backend's one-registration-per-role identity is scoped to its database.
-2. In **OAuth2 Client**, choose **Add OAuth2 Client**, select Buyer scope and **Register with Negotiator**, then choose **Register OAuth2 Client**. The gateway sends the authenticated organization ID/code and Buyer scope, then encrypts the issued secret. The UI displays the client ID and fixed token URL. The grant is Client Credentials with HTTP Basic authentication.
+1. Select the organization and Production or Staging. The panel shows the environment the application currently uses. Both environments can use the same Negotiator origin.
+2. In **OAuth2 Client**, choose **Add OAuth2 Client**, select Buyer scope and **Register with Negotiator**, then choose **Register OAuth2 Client**. The gateway sends the authenticated organization ID and code, selected environment, and Buyer scope. It encrypts the issued secret. The UI displays the client ID and fixed token URL. The grant is Client Credentials with HTTP Basic authentication.
 3. Choose **Test OAuth2**. The gateway obtains a Buyer token and checks `/v1/integration/identity`; organization, client ID and scope must all match. A token alone is insufficient proof.
 4. In **MCP Connector**, choose **Add MCP Connector**, enter its name/endpoint and select the verified Buyer OAuth2 client. The selected client determines the connector scope. Choose **Test MCP**, then **Activate**. Discovery initializes the stateless Streamable HTTP connection and lists tools without invoking business writes. Advisor is allowed only `get_negotiation_result` when its annotations confirm read-only, non-destructive behavior.
 5. Repeat the two setup units for Supplier. It receives a different client ID/secret and requests Supplier scope only.

@@ -88,6 +88,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
     registrations = new Map();
   let loseRegistrationResponse = true,
     wrongIdentity = false,
+    wrongRegistrationEnvironment = false,
     failMcp = false;
   let duringDiscovery;
   const fetcher = async (url, options) => {
@@ -99,20 +100,31 @@ test("role setup units enforce database permissions, retry recovery and isolated
       );
       const body = JSON.parse(options.body);
       assert.equal(body.client_name, undefined);
-      const key = `${body.org_id}:${body.scope}:${body.request_id}`;
+      assert.ok(["production", "staging"].includes(body.environment));
+      const key = `${body.org_id}:${body.environment}:${body.scope}:${body.request_id}`;
+      const clientRole =
+        body.environment === "production"
+          ? body.scope
+          : `staging-${body.scope}`;
       if (!registrations.has(key))
         registrations.set(key, {
           org_id: body.org_id,
           org_code: body.org_code,
           scope: body.scope,
-          client_id: `client-${body.scope}`,
-          client_secret: `private-secret-for-${body.scope}-at-least-twenty`,
+          environment: body.environment,
+          client_id: `client-${clientRole}`,
+          client_secret: `private-secret-for-${clientRole}-at-least-twenty`,
         });
       if (loseRegistrationResponse) {
         loseRegistrationResponse = false;
         throw Error("Lost response after backend commit");
       }
-      return Response.json(registrations.get(key));
+      const registration = registrations.get(key);
+      return Response.json(
+        wrongRegistrationEnvironment
+          ? { ...registration, environment: "production" }
+          : registration,
+      );
     }
     if (url.endsWith("/oauth2/token")) {
       const scope = new URLSearchParams(options.body).get("scope");
@@ -739,6 +751,45 @@ test("role setup units enforce database permissions, retry recovery and isolated
       assert.equal(fresh.error, undefined);
       assert.equal(fresh.data.organization_id, other);
       assert.equal((await read()).units.length, 0);
+    },
+  );
+
+  await t.test(
+    "registration uses the selected environment and verifies the backend response",
+    async () => {
+      const production = await request("/oauth/buyer/register", body);
+      assert.equal(production.status, 200);
+      const productionClient = await production.json();
+      const productionUnits = (await read()).units;
+
+      const stagingInput = { ...body, environment: "staging" };
+      wrongRegistrationEnvironment = true;
+      try {
+        const mismatch = await request("/oauth/buyer/register", stagingInput);
+        assert.equal(mismatch.status, 502);
+        assert.equal((await mismatch.json()).error, "organization_mismatch");
+      } finally {
+        wrongRegistrationEnvironment = false;
+      }
+
+      const pendingStaging = await request("?environment=staging", null, "GET");
+      assert.equal((await pendingStaging.json()).units[0].state, "pending");
+      const staging = await request("/oauth/buyer/register", stagingInput);
+      assert.equal(staging.status, 200);
+      const stagingClient = await staging.json();
+      assert.equal(stagingClient.environment, "staging");
+      assert.equal(stagingClient.client_id, "client-staging-buyer");
+      assert.notEqual(stagingClient.client_id, productionClient.client_id);
+      assert.deepEqual((await read()).units, productionUnits);
+
+      const [first, retry] = calls
+        .filter(({ url }) => url.endsWith("/v1/organizations/register"))
+        .map(({ options }) => JSON.parse(options.body))
+        .filter(({ environment }) => environment === "staging");
+      assert.equal(first.org_id, org);
+      assert.equal(first.org_code, "ACME-UNIT");
+      assert.deepEqual(retry, first);
+      assert.equal(registrations.size, 3);
     },
   );
 });
