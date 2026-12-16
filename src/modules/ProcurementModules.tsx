@@ -9,6 +9,7 @@ import {
   Layers,
 } from "lucide-react";
 import type { Adapter, Member, Requisition } from "../types";
+import NegotiationStatus from "../NegotiationStatus";
 import type {
   ProcurementCommand,
   ProcurementData,
@@ -92,6 +93,11 @@ export default function ProcurementModules({
   const needsConnection =
     !connected && event?.sessions.some((session) => session.requisition_id);
   const active = data.relationships.filter((r) => r.status === "active");
+  const negotiationsById = useMemo(
+    () =>
+      new Map(negotiations.map((record) => [record.requisition_id, record])),
+    [negotiations],
+  );
   const visibleNegotiations = negotiations.filter((r) =>
     `${r.title ?? ""} ${r.requisition_id} ${r.buyer_org_id} ${r.supplier_org_id}`
       .toLowerCase()
@@ -925,6 +931,7 @@ export default function ProcurementModules({
               {event.sessions.length ? (
                 event.sessions.map((s) => {
                   const id = s.requisition_id;
+                  const negotiation = id ? negotiationsById.get(id) : undefined;
                   return (
                     <div className="module-session" key={s.id}>
                       <div>
@@ -939,6 +946,12 @@ export default function ProcurementModules({
                           {s.parent_requisition_id &&
                             ` · Follows ${s.parent_requisition_id}`}
                         </p>
+                        {negotiation && (
+                          <NegotiationStatus
+                            status={negotiation.status}
+                            runState={negotiation.run_state}
+                          />
+                        )}
                         {s.status !== "linked" && (
                           <p role="alert">
                             Review required. Check the negotiation service
@@ -1041,21 +1054,16 @@ export default function ProcurementModules({
           <div className="case-list">
             {visibleNegotiations.map((r) => (
               <button
-                className="case-row"
+                className="case-row negotiation-list-row"
                 key={r.requisition_id}
                 onClick={() => void openNegotiation(r.requisition_id)}
               >
-                <div>
+                <div className="negotiation-list-name">
                   <strong>{r.title ?? r.requisition_id}</strong>
-                  <p>
-                    {r.title && `${r.requisition_id} · `}
-                    {member.scope === "supplier" &&
-                    r.status === "AWAITING_SUPPLIER_QUOTE"
-                      ? "Quote requested"
-                      : r.status.replaceAll("_", " ").toLowerCase()}
-                  </p>
+                  {r.title && <p>{r.requisition_id}</p>}
                 </div>
-                <ArrowUpRight size={16} />
+                <NegotiationStatus status={r.status} runState={r.run_state} />
+                <ArrowUpRight size={16} aria-hidden="true" />
               </button>
             ))}
           </div>

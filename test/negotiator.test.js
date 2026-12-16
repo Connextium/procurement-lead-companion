@@ -79,9 +79,40 @@ test("result ownership and quote role are enforced before mutation", async () =>
     client.quote(buyer, "req_one", {}),
     (e) => e.code === "supplier_required",
   );
+  await assert.rejects(
+    client.close(buyer, "req_one"),
+    (e) => e.code === "organization_mismatch",
+  );
+  await assert.rejects(
+    client.restart(buyer, "req_one"),
+    (e) => e.code === "organization_mismatch",
+  );
   assert.equal(
-    calls.filter((c) => c.method === "POST" && c.url.includes("/quote")).length,
+    calls.filter((c) => c.method === "POST" && c.url.includes("/requisitions/"))
+      .length,
     0,
+  );
+});
+
+test("the Supplier connection can close its negotiation and start a new attempt", async () => {
+  const closed = { ...record, status: "CLOSED" };
+  const restarted = { status: "CLOSED", new_requisition_id: "req_next" };
+  const { client, calls } = fixture({
+    fetcher: (url) =>
+      Response.json(url.endsWith("/restart") ? restarted : closed),
+  });
+  assert.deepEqual(await client.close(supplier, "req_one"), closed);
+  assert.deepEqual(await client.restart(supplier, "req_one"), restarted);
+  assert.equal(new URLSearchParams(calls[0].body).get("scope"), "supplier");
+  assert.deepEqual(
+    calls
+      .slice(1)
+      .filter((call) => call.method === "POST")
+      .map((call) => call.url),
+    [
+      "https://negotiation.example.com/v1/requisitions/req_one/close",
+      "https://negotiation.example.com/v1/requisitions/req_one/restart",
+    ],
   );
 });
 

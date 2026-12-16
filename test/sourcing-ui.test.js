@@ -212,7 +212,14 @@ test("a Supplier can open a shared sourcing event and quote its negotiation", as
     );
     const row = requestRow(id);
     assert.ok(row, "Refreshing Sourcing shows the buyer's new request");
-    assert.match(row.textContent, /Quote requested/);
+    assert.equal(
+      row.querySelector(".status").textContent,
+      "Awaiting supplier quote",
+    );
+    assert.equal(
+      eventDetails().querySelector(".module-session .status").textContent,
+      "Awaiting supplier quote",
+    );
 
     const secondId = await sendRequest("Follow-up sensor order");
     await act(async () => window.dispatchEvent(new window.Event("focus")));
@@ -399,6 +406,10 @@ test("both roles see the current negotiation stage and its requisition or flow r
       assert.match(current().textContent, /Negotiation run failed/);
       assert.equal(current().querySelector("code").textContent, runId);
       assert.equal(stages[3].dataset.state, "upcoming");
+      assert.equal(
+        host.querySelector(".detail-meta .status").textContent,
+        "Negotiating · Run failed",
+      );
 
       await update({ status: "AWAITING_HUMAN_REVIEW", run_state: "SUCCEEDED" });
       assert.deepEqual(states(), [
@@ -426,6 +437,139 @@ test("both roles see the current negotiation stage and its requisition or flow r
         "Agreement recorded",
       );
     }
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("Buyer and Supplier can close and restart sessions while the original run reports its result", async (t) => {
+  const {
+    window,
+    Workplace,
+    createSampleAdapter,
+    emptyPrivateSpace,
+    host,
+    root,
+  } = await setupWorkplace(t);
+  const adapter = createSampleAdapter();
+  const session = await adapter.session();
+  const buyer = session.memberships.find(({ key }) => key === "acme-buyer");
+  const supplier = session.memberships.find(
+    ({ key }) => key === "pacific-supplier",
+  );
+  const createQueued = async () => {
+    const record = await adapter.create(buyer, {
+      supplier_org_id: supplier.org_id,
+      buyer_mandate: "Buyer mandate",
+      max_rounds: 6,
+    });
+    await adapter.quote(supplier, record.requisition_id, {
+      supplier_mandate: "Supplier mandate",
+      supplier_opening_quote: "Opening quote",
+    });
+    return record.requisition_id;
+  };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const running = await createQueued();
+  t.mock.timers.tick(1501);
+  const { flow_run_id } = await adapter.get(buyer, running);
+  assert.ok(flow_run_id);
+  const queued = await createQueued();
+  const openWorkspace = (member) =>
+    act(async () =>
+      root.render(
+        createElement(Workplace, {
+          key: member.key,
+          member,
+          adapter,
+          session,
+          initialState: emptyPrivateSpace(),
+          onSaveState: () => {},
+        }),
+      ),
+    );
+  const button = (label) =>
+    [...host.querySelectorAll("button")].find(
+      (element) => element.textContent.trim() === label,
+    );
+  const row = (id) =>
+    [...host.querySelectorAll(".negotiation-list-row")].find((item) =>
+      item.textContent.includes(id),
+    );
+  const click = (element) => act(async () => element.click());
+  const confirm = () =>
+    act(async () =>
+      host
+        .querySelector("dialog form")
+        .dispatchEvent(
+          new window.Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+  const closedStage = () =>
+    host.querySelector('.negotiation-stage[data-state="closed"]');
+
+  try {
+    await openWorkspace(buyer);
+    assert.equal(
+      row(running).querySelector(".status").textContent,
+      "Negotiating",
+    );
+    assert.equal(
+      row(queued).querySelector(".status").textContent,
+      "Queued for negotiation",
+    );
+    await click(row(running));
+    await click(button("Close negotiation"));
+    await click(button("Cancel"));
+    assert.equal((await adapter.get(buyer, running)).status, "NEGOTIATING");
+    await click(button("Close negotiation"));
+    await confirm();
+    assert.equal(
+      host.querySelector(".detail-meta .status").textContent,
+      "Closed",
+    );
+    assert.equal(closedStage().querySelector("code").textContent, flow_run_id);
+    assert.equal(closedStage().nextElementSibling.dataset.state, "upcoming");
+    assert.match(closedStage().textContent, /Awaiting the run result/);
+    assert.equal(button("Close negotiation"), undefined);
+    t.mock.timers.tick(1501);
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.match(closedStage().textContent, /Result received/);
+    assert.match(host.textContent, /SAMPLE PROPOSAL/);
+    assert.equal(button("Review outcome"), undefined);
+    await click(button("All sourcing"));
+    assert.equal(row(running).querySelector(".status").textContent, "Closed");
+
+    await openWorkspace(supplier);
+    assert.equal(row(running).querySelector(".status").textContent, "Closed");
+    await click(row(running));
+    await click(button("Start new attempt"));
+    assert.match(
+      host.querySelector("dialog").textContent,
+      /saved mandates and opening quote/,
+    );
+    await confirm();
+    const next = (await adapter.get(buyer, running)).successor_requisition_id;
+    assert.ok(next);
+    assert.equal(host.querySelector(".detail-page .eyebrow").textContent, next);
+    assert.equal(
+      (await adapter.get(buyer, next)).status,
+      "QUEUED_FOR_NEGOTIATION",
+    );
+    assert.equal(
+      (await adapter.restart(buyer, running)).new_requisition_id,
+      next,
+    );
+    await click(button("All sourcing"));
+    await click(row(running));
+    assert.ok(button("Open new attempt"));
+    assert.equal(button("Start new attempt"), undefined);
+    await click(button("All sourcing"));
+
+    await click(row(queued));
+    await click(button("Close negotiation"));
+    await confirm();
+    assert.equal((await adapter.get(buyer, queued)).status, "CLOSED");
   } finally {
     await act(async () => root.unmount());
   }

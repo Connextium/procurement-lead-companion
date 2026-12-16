@@ -39,6 +39,18 @@ async function start(t, options = {}) {
         calls.push({ m, input });
         return { requisition_id: "req_new" };
       },
+      close: async (m, id) => {
+        calls.push({ action: "close", m, id });
+        return { requisition_id: id, status: "CLOSED" };
+      },
+      restart: async (m, id) => {
+        calls.push({ action: "restart", m, id });
+        return {
+          requisition_id: id,
+          status: "CLOSED",
+          new_requisition_id: "req_next",
+        };
+      },
     },
     ...options,
   });
@@ -520,6 +532,32 @@ test("cross-origin writes and forged buyer identity are rejected", async (t) => 
   assert.equal(valid.status, 201);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].m, member);
+});
+
+test("closing or starting a new negotiation attempt requires an authorized workspace", async (t) => {
+  const { request, calls } = await start(t);
+  const headers = { Origin: env.APP_ORIGIN, "X-Workspace": member.key };
+  for (const action of ["close", "restart"]) {
+    const path = `/api/requisitions/req_one/${action}`;
+    assert.equal(
+      (await request(path, { method: "POST", headers })).status,
+      401,
+    );
+    const response = await request(path, {
+      method: "POST",
+      headers: { ...headers, Cookie: "session=valid" },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      requisition_id: "req_one",
+      status: "CLOSED",
+      ...(action === "restart" && { new_requisition_id: "req_next" }),
+    });
+  }
+  assert.deepEqual(calls, [
+    { action: "close", m: member, id: "req_one" },
+    { action: "restart", m: member, id: "req_one" },
+  ]);
 });
 
 test("decisions require a stable UUID and renegotiation requires an updated mandate", async (t) => {

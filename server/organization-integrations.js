@@ -32,6 +32,8 @@ const methods = [
   "get",
   "create",
   "quote",
+  "close",
+  "restart",
   "decide",
   "document",
   "tools",

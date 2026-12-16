@@ -1,4 +1,5 @@
 import { createDemoProcurement } from "./modules/procurement-demo";
+import { canCloseNegotiation } from "./types";
 import type {
   Adapter,
   Member,
@@ -140,6 +141,29 @@ export function createSampleAdapter(): Adapter {
       ).requisition_id;
     },
   );
+  function createSuccessor(
+    source: Requisition,
+    status: "QUEUED_FOR_NEGOTIATION" | "AWAITING_SUPPLIER_QUOTE",
+  ) {
+    procurement.successor(source.requisition_id);
+    const cost = status === "QUEUED_FOR_NEGOTIATION" ? 10 : 0;
+    if (state.balance < cost) throw Error("Not enough sample credits.");
+    const next: Requisition = {
+      requisition_id: `sample-${crypto.randomUUID().slice(0, 8)}`,
+      renegotiated_from_id: source.requisition_id,
+      buyer_org_id: source.buyer_org_id,
+      supplier_org_id: source.supplier_org_id,
+      title: source.title,
+      part_number: source.part_number,
+      buyer_opening_ask: source.buyer_opening_ask,
+      status,
+      updated_at: new Date().toISOString(),
+    };
+    procurement.successor(source.requisition_id, next.requisition_id);
+    state.balance -= cost;
+    state.cases.unshift(next);
+    return next.requisition_id;
+  }
   adapter = {
     sample: true,
     procurement,
@@ -177,8 +201,12 @@ export function createSampleAdapter(): Adapter {
       state.cases.filter((r) => owns(m, r)).map((r) => ({ ...r })),
     get: async (m, id) => {
       const r = find(m, id);
+      const closedWithActiveRun =
+        r.status === "CLOSED" && r.run_state === "RUNNING";
       if (
-        ["QUEUED_FOR_NEGOTIATION", "NEGOTIATING"].includes(r.status) &&
+        (r.status === "QUEUED_FOR_NEGOTIATION" ||
+          r.status === "NEGOTIATING" ||
+          closedWithActiveRun) &&
         Date.now() - Date.parse(r.updated_at) > 1500
       ) {
         if (r.status === "QUEUED_FOR_NEGOTIATION") {
@@ -186,7 +214,7 @@ export function createSampleAdapter(): Adapter {
           r.run_state = "RUNNING";
           r.flow_run_id = `sample-run-${crypto.randomUUID().slice(0, 8)}`;
         } else {
-          r.status = "AWAITING_HUMAN_REVIEW";
+          if (!closedWithActiveRun) r.status = "AWAITING_HUMAN_REVIEW";
           r.run_state = "SUCCEEDED";
           r.outcome = "PRELIMINARY_AGREEMENT";
           r.final_terms =
@@ -234,6 +262,35 @@ export function createSampleAdapter(): Adapter {
       save();
       return { ...r };
     },
+    close: async (m, id) => {
+      const r = find(m, id);
+      if (r.status === "CLOSED") return { ...r };
+      if (!canCloseNegotiation(r.status))
+        throw Error(
+          "Only negotiations awaiting a quote, queued, or negotiating can be closed.",
+        );
+      r.closed_from_status = r.status;
+      r.status = "CLOSED";
+      r.updated_at = new Date().toISOString();
+      save();
+      return { ...r };
+    },
+    restart: async (m, id) => {
+      const r = find(m, id);
+      if (r.status !== "CLOSED")
+        throw Error("Close this negotiation before starting a new attempt.");
+      if (!r.successor_requisition_id) {
+        const quoted =
+          r.closed_from_status === "QUEUED_FOR_NEGOTIATION" ||
+          r.closed_from_status === "NEGOTIATING";
+        r.successor_requisition_id = createSuccessor(
+          r,
+          quoted ? "QUEUED_FOR_NEGOTIATION" : "AWAITING_SUPPLIER_QUOTE",
+        );
+        save();
+      }
+      return { new_requisition_id: r.successor_requisition_id };
+    },
     decide: async (m, id, data, key) => {
       const r = find(m, id),
         body = JSON.stringify({ member: m.key, id, data });
@@ -247,29 +304,11 @@ export function createSampleAdapter(): Adapter {
         throw Error("This outcome is not awaiting human review.");
       let result: { status: Status; new_requisition_id?: string };
       if (data.decision === "renegotiate") {
-        procurement.successor(id);
         if (!data.updated_mandate.trim())
           throw Error("Add an updated private mandate.");
-        if (state.balance < 10) throw Error("Not enough sample credits.");
-        state.balance -= 10;
-        const next = {
-          ...r,
-          requisition_id: `sample-${crypto.randomUUID().slice(0, 8)}`,
-          renegotiated_from_id: id,
-          status: "QUEUED_FOR_NEGOTIATION" as Status,
-          flow_run_id: null,
-          run_state: null,
-          updated_at: new Date().toISOString(),
-          outcome: undefined,
-          final_terms: null,
-          buyer_brief_url: null,
-          supplier_brief_url: null,
-          draft_agreement_url: null,
-        };
-        state.cases.unshift(next);
-        procurement.successor(id, next.requisition_id);
+        const newId = createSuccessor(r, "QUEUED_FOR_NEGOTIATION");
         r.status = "RENEGOTIATING";
-        result = { status: r.status, new_requisition_id: next.requisition_id };
+        result = { status: r.status, new_requisition_id: newId };
       } else {
         r.status =
           r.outcome === "PRELIMINARY_AGREEMENT" ? "AGREED" : "WALKED_AWAY";

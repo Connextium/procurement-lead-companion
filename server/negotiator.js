@@ -192,6 +192,21 @@ export function createNegotiator({
         body,
       });
     },
+    close: async (m, id) => {
+      await get(m, id);
+      return assertParty(
+        m,
+        await request(m, `/v1/requisitions/${safeId(id)}/close`, {
+          method: "POST",
+        }),
+      );
+    },
+    restart: async (m, id) => {
+      await get(m, id);
+      return request(m, `/v1/requisitions/${safeId(id)}/restart`, {
+        method: "POST",
+      });
+    },
     decide: async (m, id, body, key) => {
       await get(m, id);
       return request(m, `/v1/requisitions/${safeId(id)}/decision`, {

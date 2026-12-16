@@ -15,11 +15,13 @@ async function start(
     uncertain = false,
     mail = false,
     environment = "production",
+    negotiationClosed = false,
   } = {},
 ) {
   const calls = [];
   let reserved = false;
   let decisionRecorded = false;
+  let restartRecorded = false;
   const app = createWorkspaceApp({
     serveStatic: false,
     env: {
@@ -69,6 +71,14 @@ async function start(
             },
           };
         }
+        if (
+          method === "worktime_procurement_successor" &&
+          !args.next_id &&
+          restartRecorded
+        )
+          return {
+            error: { code: "PT409", message: "The sourcing event is closed." },
+          };
         return { data: null };
       },
     }),
@@ -78,9 +88,24 @@ async function start(
     },
     negotiator: {
       configured: () => configured,
-      get: async () => ({
-        status: decisionRecorded ? "RENEGOTIATING" : "AWAITING_HUMAN_REVIEW",
-      }),
+      get: async () =>
+        negotiationClosed
+          ? {
+              status: "CLOSED",
+              ...(restartRecorded && {
+                successor_requisition_id: "req-restarted",
+              }),
+            }
+          : {
+              status: decisionRecorded
+                ? "RENEGOTIATING"
+                : "AWAITING_HUMAN_REVIEW",
+            },
+      restart: async (_member, id) => {
+        calls.push({ method: "restart", id });
+        restartRecorded = true;
+        return { status: "CLOSED", new_requisition_id: "req-restarted" };
+      },
       decide: async (_member, _id, _body, key) => {
         calls.push({ method: "decision", key });
         decisionRecorded = true;
@@ -341,5 +366,49 @@ test("recorded re-negotiation retries reach upstream idempotency after event clo
   assert.deepEqual(
     calls.filter((c) => c.method === "decision").map((c) => c.key),
     [requestId, requestId],
+  );
+});
+
+test("a managed restart adds the new attempt to its sourcing event and retries the same association", async (t) => {
+  const { request, calls } = await start(t, {
+    configured: true,
+    negotiationClosed: true,
+  });
+  for (let i = 0; i < 2; i++) {
+    const response = await request("/requisitions/req-parent/restart", {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      status: "CLOSED",
+      new_requisition_id: "req-restarted",
+    });
+  }
+  assert.deepEqual(
+    calls.filter(({ method }) =>
+      ["worktime_procurement_successor", "restart"].includes(method),
+    ),
+    [
+      {
+        method: "worktime_procurement_successor",
+        args: { workspace_id: workspace, previous_id: "req-parent" },
+      },
+      { method: "restart", id: "req-parent" },
+      {
+        method: "worktime_procurement_successor",
+        args: {
+          workspace_id: workspace,
+          previous_id: "req-parent",
+          next_id: "req-restarted",
+        },
+      },
+      { method: "restart", id: "req-parent" },
+      {
+        method: "worktime_procurement_successor",
+        args: {
+          workspace_id: workspace,
+          previous_id: "req-parent",
+          next_id: "req-restarted",
+        },
+      },
+    ],
   );
 });

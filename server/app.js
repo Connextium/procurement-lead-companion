@@ -337,6 +337,42 @@ export function createWorkspaceApp({
       ),
     ),
   );
+  app.post("/api/requisitions/:id/close", async (req, res) =>
+    res.json(await negotiator.close(req.workspaceMember, req.params.id)),
+  );
+  async function linkSuccessor(req, result) {
+    if (
+      !z.uuid().safeParse(req.workspaceMember.key).success ||
+      !result.new_requisition_id
+    )
+      return result;
+    try {
+      await procurementRpc(req.authClient, "successor", {
+        workspace_id: req.workspaceMember.key,
+        previous_id: req.params.id,
+        next_id: result.new_requisition_id,
+      });
+    } catch {
+      return {
+        ...result,
+        linkage_warning:
+          "The new negotiation is in Sourcing. It could not be added to the sourcing event.",
+      };
+    }
+    return result;
+  }
+  app.post("/api/requisitions/:id/restart", async (req, res) => {
+    if (z.uuid().safeParse(req.workspaceMember.key).success) {
+      const current = await negotiator.get(req.workspaceMember, req.params.id);
+      if (current.status === "CLOSED" && !current.successor_requisition_id)
+        await procurementRpc(req.authClient, "successor", {
+          workspace_id: req.workspaceMember.key,
+          previous_id: req.params.id,
+        });
+    }
+    const result = await negotiator.restart(req.workspaceMember, req.params.id);
+    res.json(await linkSuccessor(req, result));
+  });
   app.post("/api/requisitions/:id/decision", async (req, res) => {
     const input = decisionSchema.parse(req.body);
     const managed = z.uuid().safeParse(req.workspaceMember.key).success;
@@ -355,22 +391,7 @@ export function createWorkspaceApp({
       input,
       idempotencySchema.parse(req.get("Idempotency-Key")),
     );
-    if (managed && result.new_requisition_id) {
-      try {
-        await procurementRpc(req.authClient, "successor", {
-          workspace_id: req.workspaceMember.key,
-          previous_id: req.params.id,
-          next_id: result.new_requisition_id,
-        });
-      } catch {
-        return res.json({
-          ...result,
-          linkage_warning:
-            "The new negotiation was created; its sourcing event link needs reconciliation.",
-        });
-      }
-    }
-    res.json(result);
+    res.json(await linkSuccessor(req, result));
   });
   app.get("/api/requisitions/:id/documents/:kind", async (req, res) => {
     const r = await negotiator.document(

@@ -113,6 +113,30 @@
   width: 100%;
   text-align: left;
 }
+.procurement-module .negotiation-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.negotiation-list-name {
+  overflow-wrap: anywhere;
+}
+.procurement-module .negotiation-list-row .status {
+  margin-left: 0;
+  font-size: 0.75rem;
+}
+@media (max-width: 540px) {
+  .procurement-module .negotiation-list-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .negotiation-list-row .status {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .negotiation-list-row > svg {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
 @media (max-width: 760px) {
   .sourcing-line {
     grid-template-columns: 1fr 1fr;

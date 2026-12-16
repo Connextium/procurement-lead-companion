@@ -49,12 +49,13 @@ import type {
   Requisition,
   Scope,
   Session,
-  Status,
 } from "./types";
+import { canCloseNegotiation } from "./types";
 
 import ProcurementModules from "./modules/ProcurementModules";
 import Brand from "./Brand";
 import NegotiationProgress from "./NegotiationProgress";
+import NegotiationStatus, { statusNames } from "./NegotiationStatus";
 import { SettingsPage } from "./OrganizationIntegrations";
 import {
   ownedWorkspaces,
@@ -65,16 +66,6 @@ import {
 } from "./workspaces";
 import type { ChatMessage, PrivateSpaceState } from "./private-space";
 
-const statusNames: Record<Status, string> = {
-  SUBMITTED: "Submitted",
-  AWAITING_SUPPLIER_QUOTE: "Awaiting quote",
-  QUEUED_FOR_NEGOTIATION: "Queued",
-  NEGOTIATING: "Negotiating",
-  AWAITING_HUMAN_REVIEW: "Ready for review",
-  AGREED: "Agreed",
-  WALKED_AWAY: "Walked away",
-  RENEGOTIATING: "New attempt started",
-};
 const navItems: { id: AppPage; label: string; icon: LucideIcon }[] = [
   { id: "home", label: "Home", icon: Command },
   { id: "chat", label: "Conversations", icon: MessageSquare },
@@ -174,23 +165,6 @@ function WorkspaceSwitcher({
         </div>
       )}
     </div>
-  );
-}
-function Badge({
-  status,
-  runState,
-}: {
-  status: Status;
-  runState?: Requisition["run_state"];
-}) {
-  const failed = status === "NEGOTIATING" && runState === "FAILED";
-  return (
-    <span
-      className={`status status-${failed ? "run-failed" : status.toLowerCase()}`}
-    >
-      <i />
-      {failed ? "Run failed" : statusNames[status]}
-    </span>
   );
 }
 function Empty({
@@ -300,6 +274,8 @@ export default function Workplace({
     [modal, setModal] = useState<
       | "create"
       | "quote"
+      | "close"
+      | "restart"
       | "approve"
       | "renegotiate"
       | "account"
@@ -442,8 +418,7 @@ export default function Workplace({
     };
   }, [adapter, member, connected, loadCases]);
   useEffect(() => {
-    if (!connected || member.scope !== "supplier" || !showingSourcingList)
-      return;
+    if (!connected || !showingSourcingList) return;
     const reload = () => {
       if (!document.hidden) void loadCases().catch(() => {});
     };
@@ -454,7 +429,7 @@ export default function Workplace({
       window.removeEventListener("focus", reload);
       window.clearInterval(timer);
     };
-  }, [connected, member.scope, showingSourcingList, loadCases]);
+  }, [connected, showingSourcingList, loadCases]);
   useEffect(() => {
     if (loading) return;
     onSaveState({
@@ -502,9 +477,15 @@ export default function Workplace({
     const awaitingQuote =
       selected?.status === "SUBMITTED" ||
       selected?.status === "AWAITING_SUPPLIER_QUOTE";
+    const closedWithActiveRun =
+      selected?.status === "CLOSED" &&
+      (selected.run_state === "CLAIMED" || selected.run_state === "RUNNING");
     const queuedOrRunning =
       selected?.status === "QUEUED_FOR_NEGOTIATION" ||
-      selected?.status === "NEGOTIATING";
+      selected?.status === "NEGOTIATING" ||
+      closedWithActiveRun;
+    const awaitingReconciliation =
+      selected?.status === "CLOSED" && selected.run_state === "FAILED";
     if (
       !connected ||
       !selected ||
@@ -512,6 +493,7 @@ export default function Workplace({
       loading ||
       (!awaitingQuote &&
         !queuedOrRunning &&
+        !awaitingReconciliation &&
         selected.status !== "AWAITING_HUMAN_REVIEW")
     )
       return;
@@ -551,6 +533,7 @@ export default function Workplace({
     connected,
     selected?.requisition_id,
     selected?.status,
+    selected?.run_state,
     busy,
     loading,
   ]);
@@ -717,6 +700,24 @@ export default function Workplace({
     const action = modal;
     let mutated = false;
     try {
+      if (action === "close" && selected) {
+        const closed = await adapter.close(member, selected.requisition_id);
+        if (epoch.current === current) {
+          // Discard any list refresh started before the closure was recorded.
+          casesRequest.current = null;
+          setCases((old) =>
+            old.map((item) =>
+              item.requisition_id === closed.requisition_id
+                ? { ...item, ...closed }
+                : item,
+            ),
+          );
+          setSelected({ ...selected, ...closed });
+          setModal(null);
+          notify("Negotiation closed.");
+        }
+        return;
+      }
       let id: string | undefined;
       let notice = "";
       if (action === "create") {
@@ -733,6 +734,11 @@ export default function Workplace({
         mutated = true;
         id = result.requisition_id;
         notice = "Quote submitted. Negotiation is queued.";
+      } else if (action === "restart" && selected) {
+        const result = await adapter.restart(member, selected.requisition_id);
+        mutated = true;
+        id = result.new_requisition_id;
+        notice = result.linkage_warning ?? "New negotiation attempt started.";
       } else if (
         (action === "approve" || action === "renegotiate") &&
         selected
@@ -925,7 +931,7 @@ export default function Workplace({
             {member?.scope === "buyer" ? r.supplier_org_id : r.buyer_org_id}
           </span>
         </div>
-        <Badge status={r.status} />
+        <NegotiationStatus status={r.status} runState={r.run_state} />
         <span className="row-date">{date(r.updated_at)}</span>
         <ChevronDown className="case-chevron" size={15} />
       </button>
@@ -1213,12 +1219,47 @@ export default function Workplace({
             <div className="eyebrow">{selected.requisition_id}</div>
             <h1>{selected.title?.split(" · ")[0] ?? "Your negotiation"}</h1>
             <div className="detail-meta">
-              <Badge status={selected.status} runState={selected.run_state} />
+              <NegotiationStatus
+                status={selected.status}
+                runState={selected.run_state}
+              />
               <span>Updated {date(selected.updated_at)}</span>
               <button className="text-button" onClick={() => void refresh()}>
                 <RefreshCw size={13} />
                 Refresh
               </button>
+              {canCloseNegotiation(selected.status) && (
+                <button
+                  type="button"
+                  className="text-button close-negotiation"
+                  disabled={busy || loading}
+                  onClick={() => {
+                    setError("");
+                    setModal("close");
+                  }}
+                >
+                  Close negotiation
+                </button>
+              )}
+              {selected.status === "CLOSED" && (
+                <button
+                  type="button"
+                  className="soft-button"
+                  disabled={busy || loading}
+                  onClick={() => {
+                    if (selected.successor_requisition_id) {
+                      void openCase(selected.successor_requisition_id);
+                    } else {
+                      setError("");
+                      setModal("restart");
+                    }
+                  }}
+                >
+                  {selected.successor_requisition_id
+                    ? "Open new attempt"
+                    : "Start new attempt"}
+                </button>
+              )}
             </div>
           </div>
           {selected.renegotiated_from_id && (
@@ -1258,7 +1299,7 @@ export default function Workplace({
               member.scope === "supplier" ? () => setModal("quote") : undefined
             }
           />
-          {selected.final_terms && (
+          {(selected.final_terms || selected.escalation_reason) && (
             <section className="surface result-surface">
               <div className="section-title">
                 <h2>The proposed outcome</h2>
@@ -1266,7 +1307,9 @@ export default function Workplace({
                   {selected.rounds_used ?? "—"} rounds used
                 </span>
               </div>
-              <p className="preserve">{selected.final_terms}</p>
+              {selected.final_terms && (
+                <p className="preserve">{selected.final_terms}</p>
+              )}
               {selected.escalation_reason && (
                 <div className="notice">{selected.escalation_reason}</div>
               )}
@@ -1955,6 +1998,65 @@ export default function Workplace({
           </form>
         </Modal>
       )}
+      {(modal === "close" || modal === "restart") && selected && (
+        <Modal
+          title={
+            modal === "close"
+              ? "Close this negotiation?"
+              : "Start a new attempt?"
+          }
+          subtitle={selected.requisition_id}
+          onClose={() => {
+            if (!busy) setModal(null);
+          }}
+        >
+          <form className="editor-form" onSubmit={submit}>
+            <div className="form-notice">
+              {modal === "close"
+                ? selected.run_state === "CLAIMED" ||
+                  selected.run_state === "RUNNING"
+                  ? "Both parties will see this session as closed. Any result from the current run will appear here."
+                  : "Both parties will see this session as closed."
+                : selected.closed_from_status === "SUBMITTED" ||
+                    selected.closed_from_status === "AWAITING_SUPPLIER_QUOTE"
+                  ? "The new session will use the saved buyer mandate and request a supplier quote."
+                  : "The new session will use the saved mandates and opening quote."}
+            </div>
+            {error && (
+              <div className="error-banner" role="alert">
+                {error}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button
+                className="soft-button"
+                type="button"
+                onClick={() => setModal(null)}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+              <button
+                className={
+                  modal === "close"
+                    ? "primary-button close-negotiation-confirm"
+                    : "primary-button"
+                }
+                type="submit"
+                disabled={
+                  busy ||
+                  (modal === "close"
+                    ? !canCloseNegotiation(selected.status)
+                    : selected.status !== "CLOSED")
+                }
+              >
+                {busy && <LoaderCircle className="spin" size={16} />}
+                {modal === "close" ? "Close negotiation" : "Start new attempt"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {(modal === "approve" || modal === "renegotiate") && selected && (
         <Modal
           title={
@@ -1969,7 +2071,10 @@ export default function Workplace({
         >
           <form className="editor-form" onSubmit={submit}>
             <div className="review-snapshot">
-              <Badge status={selected.status} />
+              <NegotiationStatus
+                status={selected.status}
+                runState={selected.run_state}
+              />
               <p className="preserve">
                 {selected.final_terms ??
                   "Review the available outcome and documents before recording a decision."}

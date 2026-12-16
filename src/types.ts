@@ -1,14 +1,22 @@
 import type { ProcurementAdapter } from "./procurement";
 export type Scope = "buyer" | "supplier";
+const closableStatuses = [
+  "SUBMITTED",
+  "AWAITING_SUPPLIER_QUOTE",
+  "QUEUED_FOR_NEGOTIATION",
+  "NEGOTIATING",
+] as const;
+export type ClosableStatus = (typeof closableStatuses)[number];
 export type Status =
-  | "SUBMITTED"
-  | "AWAITING_SUPPLIER_QUOTE"
-  | "QUEUED_FOR_NEGOTIATION"
-  | "NEGOTIATING"
+  | ClosableStatus
   | "AWAITING_HUMAN_REVIEW"
   | "AGREED"
   | "WALKED_AWAY"
-  | "RENEGOTIATING";
+  | "RENEGOTIATING"
+  | "CLOSED";
+export function canCloseNegotiation(status: Status): status is ClosableStatus {
+  return closableStatuses.some((closable) => closable === status);
+}
 export type Member = {
   key: string;
   org_id: string | null;
@@ -96,6 +104,8 @@ export type Requisition = {
   updated_at: string;
   flow_run_id?: string | null;
   run_state?: "CLAIMED" | "RUNNING" | "SUCCEEDED" | "FAILED" | null;
+  closed_from_status?: ClosableStatus;
+  successor_requisition_id?: string;
   outcome?: string;
   final_terms?: string | null;
   rounds_used?: number;
@@ -146,6 +156,11 @@ export type Adapter = {
   get: (m: Member, id: string) => Promise<Requisition>;
   create: (m: Member, data: CreateInput) => Promise<Requisition>;
   quote: (m: Member, id: string, data: QuoteInput) => Promise<Requisition>;
+  close: (m: Member, id: string) => Promise<Requisition>;
+  restart: (
+    m: Member,
+    id: string,
+  ) => Promise<{ new_requisition_id: string; linkage_warning?: string }>;
   decide: (
     m: Member,
     id: string,

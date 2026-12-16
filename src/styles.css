@@ -713,6 +713,7 @@ p {
   color: #4b7b60;
 }
 .status-walked_away,
+.status-closed,
 .status-run-failed {
   background: #f5edeb;
   color: #ad776c;
@@ -1150,11 +1151,21 @@ p {
 }
 .detail-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   margin-top: 20px;
   font-size: 0.72rem;
   color: #a3a3a3;
+}
+.text-button.close-negotiation {
+  color: #90453a;
+}
+.primary-button.close-negotiation-confirm {
+  background: #90453a;
+}
+.primary-button.close-negotiation-confirm:hover {
+  background: #773d33;
 }
 .party-strip {
   display: flex;
@@ -1251,7 +1262,8 @@ p {
   background: #fff;
   color: #414943;
 }
-.negotiation-stage[data-state="active"] {
+.negotiation-stage[data-state="active"],
+.negotiation-stage[data-state="closed"] {
   --stage-accent: #356d51;
   --stage-highlight: #dfede4;
   background: #eff6f1;
@@ -1259,7 +1271,8 @@ p {
   box-shadow: inset 3px 0 var(--stage-accent);
   color: #244d37;
 }
-.negotiation-stage[data-failed="true"] {
+.negotiation-stage[data-failed="true"],
+.negotiation-stage[data-state="closed"] {
   --stage-accent: #90453a;
   --stage-highlight: #f5e3df;
   background: #fbf1ef;

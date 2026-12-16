@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import type { Requisition, Status } from "./types";
 
-const currentStage: Record<Status, number> = {
+const currentStage: Record<Exclude<Status, "CLOSED">, number> = {
   SUBMITTED: 0,
   AWAITING_SUPPLIER_QUOTE: 0,
   QUEUED_FOR_NEGOTIATION: 1,
@@ -32,15 +32,25 @@ export default function NegotiationProgress({
   requisition: Requisition;
   onPrepareQuote?: () => void;
 }) {
-  const { status, requisition_id, flow_run_id, run_state } = requisition;
-  const activeStage = currentStage[status];
-  const failed = status === "NEGOTIATING" && run_state === "FAILED";
+  const { status, requisition_id, flow_run_id, run_state, closed_from_status } =
+    requisition;
+  const closed = status === "CLOSED";
+  const stageStatus = closed ? closed_from_status : status;
+  const activeStage = stageStatus ? currentStage[stageStatus] : -1;
+  const failed = stageStatus === "NEGOTIATING" && run_state === "FAILED";
+  const closedDuringRun = closed && stageStatus === "NEGOTIATING";
+  const runUpdates = {
+    CLAIMED: "Awaiting a run ID.",
+    RUNNING: "Awaiting the run result.",
+    SUCCEEDED: "Result received.",
+    FAILED: "Run failed.",
+  };
   const stages = [
     {
       id: "quote",
       title: "Opening quote",
       icon: FileText,
-      detail: activeStage === 0 && (
+      detail: !closed && activeStage === 0 && (
         <>
           <p>
             {onPrepareQuote
@@ -71,15 +81,24 @@ export default function NegotiationProgress({
     },
     {
       id: "run",
-      title: failed ? "Negotiation run failed" : "Negotiation in progress",
+      title: closedDuringRun
+        ? "Negotiation run"
+        : failed
+          ? "Negotiation run failed"
+          : "Negotiation in progress",
       icon: failed ? CircleAlert : LoaderCircle,
-      detail: flow_run_id ? (
-        <p>
-          Run ID <code>{flow_run_id}</code>
-        </p>
-      ) : status === "NEGOTIATING" ? (
-        <p>{failed ? "Run ID unavailable." : "Waiting for a run ID."}</p>
-      ) : null,
+      detail: (
+        <>
+          {flow_run_id ? (
+            <p>
+              Run ID <code>{flow_run_id}</code>
+            </p>
+          ) : status === "NEGOTIATING" ? (
+            <p>{failed ? "Run ID unavailable." : "Waiting for a run ID."}</p>
+          ) : null}
+          {closedDuringRun && run_state && <p>{runUpdates[run_state]}</p>}
+        </>
+      ),
     },
     {
       id: "ready",
@@ -104,7 +123,15 @@ export default function NegotiationProgress({
           <li
             className="negotiation-stage"
             key={id}
-            data-state={current ? "active" : complete ? "complete" : "upcoming"}
+            data-state={
+              current
+                ? closed
+                  ? "closed"
+                  : "active"
+                : complete
+                  ? "complete"
+                  : "upcoming"
+            }
             data-failed={id === "run" && failed ? "true" : undefined}
             aria-current={current ? "step" : undefined}
           >
@@ -115,7 +142,9 @@ export default function NegotiationProgress({
                 <Icon
                   size={17}
                   className={
-                    id === "run" && current && !failed ? "spin" : undefined
+                    id === "run" && current && !failed && !closed
+                      ? "spin"
+                      : undefined
                   }
                 />
               )}
@@ -124,7 +153,9 @@ export default function NegotiationProgress({
               <div className="negotiation-stage-heading">
                 <h2>{title}</h2>
                 {current && (
-                  <span className="negotiation-stage-current">Current</span>
+                  <span className="negotiation-stage-current">
+                    {closed ? "Closed" : "Current"}
+                  </span>
                 )}
                 {complete && <span className="sr-only">Completed</span>}
               </div>

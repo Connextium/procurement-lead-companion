@@ -176,6 +176,18 @@ export function createLiveAdapter({ standaloneDemo = false } = {}): Adapter & {
           body: JSON.stringify(data),
         })
       ).json(),
+    close: async (m, id) =>
+      (
+        await request(`/requisitions/${encodeURIComponent(id)}/close`, m, {
+          method: "POST",
+        })
+      ).json(),
+    restart: async (m, id) =>
+      (
+        await request(`/requisitions/${encodeURIComponent(id)}/restart`, m, {
+          method: "POST",
+        })
+      ).json(),
     decide: async (m, id, data, key) =>
       (
         await request(`/requisitions/${encodeURIComponent(id)}/decision`, m, {
