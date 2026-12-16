@@ -25,6 +25,7 @@ type Props = {
   negotiationsLoading: boolean;
   refreshNegotiations: () => Promise<void>;
   openNegotiation: (requisitionId: string) => Promise<void>;
+  openConnectionSettings?: () => void;
   createRequest: number;
   onCreateHandled: () => void;
   busyChange: (busy: boolean) => void;
@@ -42,6 +43,7 @@ export default function ProcurementModules({
   negotiationsLoading,
   refreshNegotiations,
   openNegotiation,
+  openConnectionSettings,
   createRequest,
   onCreateHandled,
   busyChange,
@@ -84,7 +86,11 @@ export default function ProcurementModules({
     [suppliers, setSuppliers] = useState<string[]>([]);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const buyer = member.scope === "buyer";
+  const oauthRole = buyer ? "Buyer" : "Supplier";
+  const connected = member.negotiation_connected !== false;
   const event = data.events.find((e) => e.id === eventId);
+  const needsConnection =
+    !connected && event?.sessions.some((session) => session.requisition_id);
   const active = data.relationships.filter((r) => r.status === "active");
   const visibleNegotiations = negotiations.filter((r) =>
     `${r.title ?? ""} ${r.requisition_id} ${r.buyer_org_id} ${r.supplier_org_id}`
@@ -905,6 +911,17 @@ export default function ProcurementModules({
               <h3>
                 {buyer ? "Supplier negotiations & documents" : "Negotiations"}
               </h3>
+              {needsConnection && (
+                <div className="module-session">
+                  <p role="status">
+                    {openConnectionSettings
+                      ? `Verify the ${oauthRole} OAuth2 client for the active environment in Settings to view negotiation progress.`
+                      : `Ask your organization owner to verify the ${oauthRole} OAuth2 client for the active environment to view negotiation progress.`}
+                  </p>
+                  {openConnectionSettings &&
+                    button("Open Settings", openConnectionSettings, true)}
+                </div>
+              )}
               {event.sessions.length ? (
                 event.sessions.map((s) => {
                   const id = s.requisition_id;
@@ -930,7 +947,7 @@ export default function ProcurementModules({
                         )}
                       </div>
                       {id &&
-                        member.negotiation_connected !== false &&
+                        connected &&
                         button(
                           buyer
                             ? "Open result & documents"
@@ -1044,11 +1061,12 @@ export default function ProcurementModules({
           </div>
           {member.scope === "supplier" &&
             !negotiationsLoading &&
+            !needsConnection &&
             !visibleNegotiations.length && (
               <p className="gentle-note">
-                {member.negotiation_connected === false
+                {!connected
                   ? member.org_id
-                    ? "Verify your organization’s Supplier OAuth connection in Settings to receive requests."
+                    ? "Verify your organization’s Supplier OAuth2 client for the active environment in Settings to load negotiations."
                     : "Open a Supplier organization workspace to receive requests."
                   : negotiations.length
                     ? "No negotiations match your search."

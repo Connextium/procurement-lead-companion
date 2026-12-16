@@ -823,7 +823,7 @@ test("role setup units enforce database permissions, retry recovery and isolated
   );
 
   await t.test(
-    "Buyer and Supplier share requisitions with separate staging and production connections",
+    "Buyer and Supplier requests use verified connections from the active environment",
     async () => {
       const runtimes = {
         production: integration,
@@ -873,12 +873,23 @@ test("role setup units enforce database permissions, retry recovery and isolated
         "verified",
         stagingSupplier.error_code,
       );
-      for (const client of [productionSupplier, stagingSupplier]) {
+      for (const client of [stagingSupplier, productionSupplier]) {
+        const runtime = runtimes[client.environment];
         const { units } = await read(client.environment);
         const buyer = units.find(
           (unit) => unit.kind === "oauth" && unit.scope === "buyer",
         );
         await open(await action(buyer, "test"));
+
+        const supplier = await open(client);
+        assert.equal(runtime.negotiator.mcpConfigured(supplier), false);
+        const upstreamStart = calls.length;
+        await assert.rejects(
+          async () =>
+            runtime.negotiator.result(supplier, requisition.requisition_id),
+          { code: "mcp_not_verified" },
+        );
+        assert.equal(calls.length, upstreamStart);
 
         const savedConnector = units.find(
           (unit) => unit.kind === "mcp" && unit.scope === "supplier",
@@ -900,8 +911,8 @@ test("role setup units enforce database permissions, retry recovery and isolated
         assert.equal(configured.oauth_id, client.id);
         await action(await action(configured, "test"), "activate");
 
-        const supplier = await open(client);
-        const result = await runtimes[client.environment].negotiator.result(
+        await runtime.attach(supplier);
+        const result = await runtime.negotiator.result(
           supplier,
           requisition.requisition_id,
         );
@@ -921,10 +932,15 @@ test("role setup units enforce database permissions, retry recovery and isolated
         assert.deepEqual(unitReads.slice(readStart), [environment]);
         assert.equal(m.integration_state, state);
         assert.equal(m.negotiation_connected, false);
-        await assert.rejects(
-          async () => runtime.negotiator.list(m),
-          (error) => error.code === "integration_not_verified",
-        );
+        for (const load of [
+          () => runtime.negotiator.list(m),
+          () => runtime.negotiator.get(m, requisition.requisition_id),
+          () => runtime.negotiator.result(m, requisition.requisition_id),
+        ]) {
+          await assert.rejects(async () => load(), {
+            code: "integration_not_verified",
+          });
+        }
         assert.equal(calls.length, upstreamStart);
       }
       const disabled = await action(productionSupplier, "disable");
@@ -936,9 +952,9 @@ test("role setup units enforce database permissions, retry recovery and isolated
       );
       assert.equal(deleted.status, 200);
       await assertBlocked("production", "deleted");
-      const stagedMember = await open(stagingSupplier);
+      const stagingMember = await open(stagingSupplier);
       const quote = await runtimes.staging.negotiator.quote(
-        stagedMember,
+        stagingMember,
         requisition.requisition_id,
         {
           supplier_opening_quote: "500 units in four weeks.",
@@ -950,6 +966,13 @@ test("role setup units enforce database permissions, retry recovery and isolated
         calls.at(-1).options.headers.Authorization,
         `Bearer token-${stagingSupplier.client_id}`,
       );
+
+      const otherSupplier = { ...member("supplier"), org_id: other };
+      await integration.attach(otherSupplier);
+      assert.equal(otherSupplier.negotiation_connected, false);
+
+      await action(stagingSupplier, "disable");
+      await assertBlocked("staging", "disabled");
     },
   );
 });

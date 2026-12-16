@@ -1005,12 +1005,20 @@ export default function Workplace({
           negotiations={cases}
           negotiationsLoading={loading}
           refreshNegotiations={async () => {
-            if (!connected) return;
+            if (!connected) {
+              if (!sample && member.org_id) await onSettingsRefresh();
+              return;
+            }
             const current = epoch.current;
             await loadCases(true);
             if (current === epoch.current) setError("");
           }}
           openNegotiation={openCase}
+          openConnectionSettings={
+            settingsActions && member.can_manage
+              ? () => go("settings")
+              : undefined
+          }
           createRequest={moduleCreate}
           onCreateHandled={() => setModuleCreate(0)}
           busyChange={setBusy}

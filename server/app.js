@@ -67,9 +67,10 @@ export function createWorkspaceApp({
     env,
   });
   const authConfigured = !!(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
+  const activeEnvironment = organizationIntegrations.activeEnvironment;
   const sessionCapabilities = {
     google_enabled: authConfigured || !!authFactory,
-    demo_enabled: organizationIntegrations.activeEnvironment === "staging",
+    demo_enabled: activeEnvironment === "staging",
     advisor_enabled: !!(
       env.ADVISOR_API_KEY &&
       env.ADVISOR_MODEL &&
@@ -291,12 +292,19 @@ export function createWorkspaceApp({
   });
   registerProcurementRoutes(app, { negotiator, env, fetcher, origin });
   app.use("/api", (req, res, next) => {
-    if (req.workspaceMember?.negotiation_connected === false)
+    const member = req.workspaceMember;
+    if (member?.negotiation_connected === false) {
+      const environment =
+        activeEnvironment === "production" ? "Production" : "Staging";
+      const role = member.scope === "supplier" ? "Supplier" : "Buyer";
       throw new AppError(
         409,
         "integration_pending",
-        "Connect an organization negotiation integration to use this action.",
+        member.org_id
+          ? `Verify the ${role} OAuth2 client for ${environment} in Settings to load negotiations.`
+          : "Open an organization workspace with a verified OAuth2 client to load negotiations.",
       );
+    }
     next();
   });
   app.get("/api/requisitions", async (req, res) =>

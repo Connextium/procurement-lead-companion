@@ -74,6 +74,8 @@ export function createOrganizationIntegrations(options = {}) {
   const activeEnvironment = old.activeEnvironment,
     records = new WeakMap(),
     adapters = new Map();
+  const environmentName =
+    activeEnvironment === "production" ? "Production" : "Staging";
   const available = !!service && !!vault;
   const registrationAvailable =
     available &&
@@ -162,15 +164,15 @@ export function createOrganizationIntegrations(options = {}) {
       throw new AppError(
         409,
         "integration_not_verified",
-        "Verify organization OAuth in Settings before starting work.",
+        `Verify the organization’s ${m.scope === "supplier" ? "Supplier" : "Buyer"} OAuth2 client for ${environmentName} in Settings.`,
       );
     if (mcp && !connector)
       throw new AppError(
         409,
         "mcp_not_verified",
-        "Verify and activate an MCP connector in Settings.",
+        `Verify and activate the MCP connector for ${environmentName} in Settings.`,
       );
-    return client(oauth, connector);
+    return client(oauth, mcp ? connector : undefined);
   }
   const negotiator = {
     configured: (m) => {

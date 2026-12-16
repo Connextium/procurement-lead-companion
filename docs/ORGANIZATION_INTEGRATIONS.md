@@ -15,7 +15,7 @@ The page uses the original workplace's heading, surface, button and editor-form 
 
 The OAuth2 form selects a scope and an existing client or automatic registration. The MCP form selects a verified OAuth2 client; its scope comes from that client. Buyer and Supplier are attributes of list entries. The existing backend contract still supports one OAuth2 client and one MCP connector per role/environment, with independent credentials and verification.
 
-The same organization code can register a Buyer and Supplier client in each environment. Each client has its own role, secret, and retry receipt. Workspaces use the verified OAuth2 client for their organization and role in the active environment. MCP uses the active connector paired with that client. A disable or delete applies to the setup unit in its own environment. When both environments use the same Negotiator database, clients for the same organization UUID and role access the same requisitions.
+The same organization code can register a Buyer and Supplier client in each environment. Each client has its own role, secret, and retry receipt. The gateway selects the OAuth2 client for the workspace's organization, role, and active environment. MCP calls also require a verified, active connector paired with that client in the same environment. A request fails when its required setup is missing. Clients for the same organization and role access the same requisitions when their connections use the shared Negotiator database.
 
 ## Deployment order
 
@@ -30,7 +30,7 @@ The same organization code can register a Buyer and Supplier client in each envi
 | `INTEGRATION_PREVIOUS_ENCRYPTION_KEYS_JSON` | Optional JSON array of retained master keys during encryption-key rotation.                                            |
 | `NEGOTIATOR_REGISTRATION_TOKEN`             | Separate random token of at least 32 bytes; identical to `ORGANIZATION_REGISTRATION_TOKEN` on the Negotiator backend.  |
 | `NEGOTIATOR_ALLOWED_ORIGINS_JSON`           | Approved public HTTPS API origins; defaults to `NEGOTIATOR_API_ORIGIN` or `https://negotiator-api-support.vercel.app`. |
-| `INTEGRATION_ENVIRONMENT`                   | `production` or `staging`; defaults to staging for Vercel Preview and production otherwise.                            |
+| `INTEGRATION_ENVIRONMENT`                   | Selects the gateway's connection environment. Defaults to `staging` for Vercel Preview and `production` otherwise.     |
 
 Keep these values server-side without a `VITE_` prefix. Registration does not use the Quick bridge token. Secrets and registration receipts never appear in settings responses, model context, browser storage or logs. The registration token can provision credentials: store it only on the trusted servers, independently of role credentials.
 
@@ -57,7 +57,7 @@ A pending registration has a **Retry registration** action. Its receipt is saved
 
 - Database uniqueness permits one OAuth unit and one MCP unit per organization, environment and role. Cross-role links, duplicate connectors, foreign unit IDs and stale versions are rejected. Parent OAuth versions are checked after network tests, so a concurrent disable or change cannot activate stale discovery.
 - OAuth and MCP units are tested, disabled and re-enabled separately. Re-enabling requires another test. Disabling or failing OAuth invalidates only that role's connector. MCP discovery failure leaves verified OAuth available for REST. An already-running request may finish.
-- Disabling a Companion unit blocks new Companion calls. Upstream client revocation remains a backend operator action on `oauth_clients.disabled_at`; it immediately invalidates that client's token use there.
+- Disabling an OAuth2 client blocks negotiation requests for its organization, role, and environment. Disabling an MCP connector blocks calls to that connector. Upstream client revocation remains a backend operator action on `oauth_clients.disabled_at` and immediately invalidates that client's token use there.
 - Existing owner-only manual credential API routes and the earlier per-role store remain supported. Until an organization/environment has new units, existing explicit configuration continues to resolve. Once new units have been created, including after deletion, that organization/environment uses these units exclusively: missing, disabled, failed or unverified roles never fall back to earlier credentials.
 - Tokens and adapters are cached by unit ID/version. Each incoming authorized workspace request reads current managed state. Role and organization are derived from authenticated workspace access, never from model arguments.
 - Secrets are sealed with AES-256-GCM and authenticated context including organization, environment, role and unit ID. Retain old encryption keys until all relevant records have been re-sealed; losing a key makes existing ciphertext unreadable.

@@ -135,6 +135,14 @@ test("staging and production read the same authenticated workspace without negot
         },
       ],
     );
+    const detail = await request("/requisitions/req-existing");
+    assert.equal(detail.status, 409);
+    const error = await detail.json();
+    assert.equal(error.error, "integration_pending");
+    assert.match(
+      error.message,
+      new RegExp(`Buyer OAuth2 client for ${environment}`, "i"),
+    );
     assert.equal(
       (await request(`/sourcing-events/${eventId}/negotiations`, input)).status,
       409,

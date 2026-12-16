@@ -144,19 +144,26 @@ test("a Supplier can open a shared sourcing event and quote its negotiation", as
     supplier_mandate: "Minimum viable margin",
     supplier_opening_quote: "$14 per sensor, delivered in four weeks.",
   };
+  const liveAdapter = { ...adapter, sample: false };
+  const disconnected = { ...supplier, negotiation_connected: false };
+  const connected = { ...supplier, negotiation_connected: true };
+  let verified = false;
+  function renderSupplier(member) {
+    root.render(
+      createElement(Workplace, {
+        adapter: liveAdapter,
+        session,
+        member,
+        initialState: emptyPrivateSpace(),
+        onSaveState: () => {},
+        onSettingsRefresh: async () =>
+          renderSupplier(verified ? connected : disconnected),
+      }),
+    );
+  }
 
   try {
-    await act(async () =>
-      root.render(
-        createElement(Workplace, {
-          adapter,
-          session,
-          member: supplier,
-          initialState: emptyPrivateSpace(),
-          onSaveState: () => {},
-        }),
-      ),
-    );
+    await act(async () => renderSupplier(disconnected));
     const event = await createEvent("Outdoor sensor order");
     assert.equal(eventRow(event.title), undefined);
     await click(button("Refresh module"));
@@ -189,6 +196,15 @@ test("a Supplier can open a shared sourcing event and quote its negotiation", as
     const id = await startRequest(event);
     assert.equal(requestRow(id), undefined);
     await click(button("Refresh module"));
+    assert.match(
+      eventDetails().querySelector('[role="status"]').textContent,
+      /verify the Supplier OAuth2 client for the active environment/,
+    );
+    assert.equal(button("Open negotiation"), undefined);
+
+    verified = true;
+    await click(button("Refresh module"));
+    assert.equal(eventDetails().querySelector('[role="status"]'), null);
     assert.equal(
       eventDetails().querySelector(".module-session p").textContent,
       id,

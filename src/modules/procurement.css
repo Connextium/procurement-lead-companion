@@ -80,11 +80,16 @@
 }
 .module-session {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   border-top: 1px solid #e5e8e2;
   padding: 14px 0;
+}
+.module-session > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .module-session p,
 .module-stack .case-row p {
