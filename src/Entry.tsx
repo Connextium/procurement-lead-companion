@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import Brand from "./Brand";
-import Workplace from "./App";
+import Workplace, { type AdvisorLayout } from "./App";
 import { SettingsPage } from "./OrganizationIntegrations";
 import { createLiveAdapter, signedOutSession } from "./api";
 import { createSampleAdapter } from "./sample";
@@ -113,6 +113,10 @@ export default function Entry() {
         : "",
     );
   const [memberKey, setMemberKey] = useState("");
+  const [advisorPreference, setAdvisorPreference] = useState<{
+    userId: string;
+    layout: AdvisorLayout;
+  } | null>(null);
   const demoEnabled = liveSession.demo_enabled === true;
   const demoBuild = standaloneDemo && demoEnabled;
   const demo = demoEnabled ? demoSession : null;
@@ -234,6 +238,7 @@ export default function Entry() {
       }));
     }
     spaceStore.clearMemory();
+    setAdvisorPreference(null);
     setMemberKey("");
     navigate("/login");
   }
@@ -246,12 +251,21 @@ export default function Entry() {
     return () => cancelAnimationFrame(frame);
   }, [stage]);
   if (stage === "workplace" && signedIn && member && session) {
+    const userId = session.user!.id;
     return (
       <Workplace
-        key={privateSpaceKey(session.user!.id, member)}
+        key={privateSpaceKey(userId, member)}
         adapter={adapter}
         session={session}
         member={member}
+        advisorLayout={
+          advisorPreference?.userId === userId
+            ? advisorPreference.layout
+            : "docked"
+        }
+        onAdvisorLayoutChange={(layout) =>
+          setAdvisorPreference({ userId, layout })
+        }
         initialState={spaceStore.read(member)}
         onSaveState={(snapshot) => spaceStore.write(member, snapshot)}
         onChangeSpace={chooseSpace}

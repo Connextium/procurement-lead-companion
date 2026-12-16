@@ -86,7 +86,7 @@ p {
   min-height: 100vh;
   padding: 22px 25px 18px;
 }
-.app.with-advisor {
+.app.with-docked-advisor {
   grid-template-columns: 224px minmax(0, 1fr) 294px;
   gap: 24px;
 }
@@ -749,7 +749,7 @@ p {
 .advisor {
   position: sticky;
   top: 22px;
-  height: calc(100vh - 44px);
+  height: calc(100dvh - 44px);
   border: 1px solid #e4e4e4;
   border-radius: 23px;
   background: linear-gradient(170deg, #fbfbfb, #fff 45%);
@@ -757,7 +757,17 @@ p {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   box-shadow: 0 2px 4px #00000002;
+}
+.advisor-floating {
+  position: fixed;
+  inset: 83px 20px 20px auto;
+  width: 300px;
+  height: auto;
+  z-index: 20;
+  box-shadow: 0 15px 70px #00000015;
 }
 .advisor-heading {
   display: flex;
@@ -771,6 +781,7 @@ p {
   place-items: center;
   width: 33px;
   height: 33px;
+  flex-shrink: 0;
   background: #f0f0f0;
   border-radius: 9px;
   color: #7c7c7c;
@@ -786,9 +797,12 @@ p {
   margin-top: 3px;
   display: block;
 }
-.advisor-heading > .icon-button {
+.advisor-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
-  color: #b3b3b3;
+  color: #6f776f;
 }
 .advisor-intro {
   padding: 27px 0 21px;
@@ -1964,7 +1978,7 @@ p {
   font-size: 0.875rem;
 }
 @media (min-width: 1600px) {
-  .app.with-advisor {
+  .app.with-docked-advisor {
     grid-template-columns: 238px minmax(0, 1fr) 322px;
     gap: 40px;
     padding: 25px 30px;
@@ -1979,30 +1993,20 @@ p {
     font-size: 3.25rem;
   }
   .sidebar,
-  .advisor {
+  .app.with-docked-advisor .advisor {
     top: 25px;
     height: calc(100dvh - 50px);
   }
 }
 @media (max-width: 1280px) {
-  .app,
-  .app.with-advisor {
+  .app {
     grid-template-columns: 205px minmax(0, 1fr);
     gap: 25px;
     padding: 18px;
   }
-  .app.with-advisor .advisor {
-    position: fixed;
-    right: 20px;
-    top: 83px;
-    bottom: 20px;
-    height: auto;
-    width: 300px;
-    z-index: 20;
-    box-shadow: 0 15px 70px #00000015;
-  }
-  .app.with-advisor .main {
-    padding-right: 10px;
+  .app.with-docked-advisor {
+    grid-template-columns: 205px minmax(0, 1fr) 270px;
+    gap: 20px;
   }
   .main {
     max-width: 850px;
@@ -2051,7 +2055,7 @@ p {
   }
 }
 @media (min-width: 1281px) and (max-width: 1430px) {
-  .app.with-advisor {
+  .app.with-docked-advisor {
     grid-template-columns: 210px minmax(0, 1fr) 270px;
     gap: 20px;
     padding: 20px;
@@ -2123,8 +2127,7 @@ p {
   }
 }
 @media (max-width: 900px) {
-  .app,
-  .app.with-advisor {
+  .app {
     grid-template-columns: 185px minmax(0, 1fr);
     gap: 17px;
     padding: 14px;
@@ -2312,8 +2315,7 @@ p {
   }
 }
 @media (max-width: 650px) {
-  .app,
-  .app.with-advisor {
+  .app {
     display: block;
     padding: 12px 16px;
   }
@@ -2465,7 +2467,7 @@ p {
     font-size: 0.66rem;
     margin-top: 22px;
   }
-  .app.with-advisor .advisor {
+  .advisor-floating {
     inset: 80px 12px 18px;
     width: auto;
     max-width: 360px;

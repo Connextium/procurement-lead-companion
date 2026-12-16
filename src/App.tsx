@@ -15,6 +15,7 @@ import {
   Users,
   Wallet,
   PanelRight,
+  PictureInPicture2,
   Menu,
   X,
   ChevronDown,
@@ -227,10 +228,16 @@ function Modal({
   );
 }
 
+export type AdvisorLayout = "docked" | "floating";
+
+const advisorDockQuery = "(min-width: 1120px)";
+
 type WorkplaceProps = {
   adapter: Adapter;
   session: Session;
   member: Member;
+  advisorLayout: AdvisorLayout;
+  onAdvisorLayoutChange: (layout: AdvisorLayout) => void;
   onChangeSpace: (key: string) => void;
   onChooseWorkspace: () => void;
   settingsActions?: IntegrationActions;
@@ -243,6 +250,8 @@ export default function Workplace({
   adapter,
   session,
   member,
+  advisorLayout,
+  onAdvisorLayoutChange,
   onChangeSpace,
   onChooseWorkspace,
   settingsActions,
@@ -264,12 +273,13 @@ export default function Workplace({
     const route = readRoute(location.hash);
     return route.kind === "workplace" ? route.page : initialState.page;
   });
+  const [canDockAdvisor, setCanDockAdvisor] = useState(
+    () => window.matchMedia(advisorDockQuery).matches,
+  );
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [advisorOpen, setAdvisorOpen] = useState(
-      () => connected && window.innerWidth >= 1281,
-    ),
+    [advisorOpen, setAdvisorOpen] = useState(canDockAdvisor),
     [mobileNav, setMobileNav] = useState(false),
     [modal, setModal] = useState<
       | "create"
@@ -282,6 +292,10 @@ export default function Workplace({
       | "billing"
       | null
     >(null);
+  const advisorAvailable = connected && page !== "settings";
+  const advisorVisible = advisorAvailable && advisorOpen;
+  const advisorDocked = canDockAdvisor && advisorLayout === "docked";
+  const advisorLayoutAction = advisorDocked ? "Float Advisor" : "Dock Advisor";
   const [chatInput, setChatInput] = useState(initialState.chatInput),
     [chat, setChat] = useState<ChatMessage[]>(initialState.chat),
     [advisorThreads, setAdvisorThreads] = useState(initialState.advisorThreads),
@@ -321,12 +335,20 @@ export default function Workplace({
     decisionKey = useRef(initialState.decisionKey ?? crypto.randomUUID()),
     chatEnd = useRef<HTMLDivElement>(null),
     mobileNavButton = useRef<HTMLButtonElement>(null),
+    advisorToggleButton = useRef<HTMLButtonElement>(null),
     toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const casesRequest = useRef<{
     epoch: number;
     promise: Promise<Requisition[]>;
   } | null>(null);
   const showingSourcingList = page === "sourcing" && !selected;
+  useEffect(() => {
+    const viewport = window.matchMedia(advisorDockQuery);
+    const syncDocking = () => setCanDockAdvisor(viewport.matches);
+    viewport.addEventListener("change", syncDocking);
+    syncDocking();
+    return () => viewport.removeEventListener("change", syncDocking);
+  }, []);
   const loadCases = useCallback(
     (force = false) => {
       const current = epoch.current;
@@ -1619,7 +1641,7 @@ export default function Workplace({
 
   return (
     <div
-      className={`app ${advisorOpen && page !== "settings" ? "with-advisor" : ""} ${mobileNav ? "mobile-nav-open" : ""}`}
+      className={`app${advisorVisible && advisorDocked ? " with-docked-advisor" : ""}${mobileNav ? " mobile-nav-open" : ""}`}
     >
       <a className="skip-link" href="#workspace-main">
         Skip to workspace
@@ -1770,12 +1792,15 @@ export default function Workplace({
               <ShieldCheck size={13} />
               {member.scope === "buyer" ? "Buyer" : "Supplier"}
             </span>
-            {connected && page !== "settings" && (
+            {advisorAvailable && (
               <button
-                className={`advisor-toggle ${advisorOpen ? "active" : ""}`}
+                ref={advisorToggleButton}
+                type="button"
+                className={`advisor-toggle${advisorVisible ? " active" : ""}`}
                 aria-label="Toggle Advisor"
-                aria-expanded={advisorOpen}
-                onClick={() => setAdvisorOpen(!advisorOpen)}
+                aria-expanded={advisorVisible}
+                aria-controls={advisorVisible ? "workspace-advisor" : undefined}
+                onClick={() => setAdvisorOpen((open) => !open)}
               >
                 <PanelRight size={16} />
                 <span>Advisor</span>
@@ -1817,23 +1842,50 @@ export default function Workplace({
           <span>Good work starts with a little clarity.</span>
         </footer>
       </div>
-      {connected && advisorOpen && page !== "settings" && (
-        <aside className="advisor">
+      {advisorVisible && (
+        <aside
+          id="workspace-advisor"
+          className={advisorDocked ? "advisor" : "advisor advisor-floating"}
+          aria-labelledby="workspace-advisor-title"
+        >
           <div className="advisor-heading">
             <div className="advisor-icon">
               <Sparkles size={18} />
             </div>
             <div>
-              <h2>Advisor</h2>
+              <h2 id="workspace-advisor-title">Advisor</h2>
               <small>{sample ? "Guided sample" : "Authorized context"}</small>
             </div>
-            <button
-              className="icon-button"
-              aria-label="Close Advisor"
-              onClick={() => setAdvisorOpen(false)}
-            >
-              <X size={16} />
-            </button>
+            <div className="advisor-actions">
+              {canDockAdvisor && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={advisorLayoutAction}
+                  title={advisorLayoutAction}
+                  onClick={() =>
+                    onAdvisorLayoutChange(advisorDocked ? "floating" : "docked")
+                  }
+                >
+                  {advisorDocked ? (
+                    <PictureInPicture2 size={16} aria-hidden="true" />
+                  ) : (
+                    <PanelRight size={16} aria-hidden="true" />
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close Advisor"
+                onClick={() => {
+                  setAdvisorOpen(false);
+                  advisorToggleButton.current?.focus();
+                }}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
           </div>
           <div className="advisor-intro">
             <span className="mini-label">A SECOND PERSPECTIVE</span>
