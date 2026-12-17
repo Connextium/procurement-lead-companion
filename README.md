@@ -53,6 +53,8 @@ Set `AGENT_REGISTRY_FILE` to an operator-managed JSON catalog, or use `AGENT_REG
 
 See [agent configuration](docs/AGENT_REGISTRY.md) for role policies, discovery, credential references and the approval boundary for future action agents.
 
+For Google Gemini, configure `ADVISOR_PROVIDER=gemini` and a server-only `GEMINI_API_KEY` on the Work Companion gateway. Negotiation Advisor and Document Reviewer share this model connection while retaining their separate instructions and approved read tools. Follow the [Gemini setup guide](docs/GEMINI_SETUP.md) for the model setting, agent JSON and generated-document review workflow.
+
 ## Validate
 
 ```sh

@@ -21,6 +21,7 @@ import { registerProcurementRoutes, procurementRpc } from "./procurement.js";
 import { createOrganizationIntegrations } from "./organization-connections.js";
 import { createNegotiator } from "./negotiator.js";
 import { answerAdvisor } from "./advisor.js";
+import { advisorConfiguration } from "./advisor-config.js";
 import { createAgentGateway, loadConfiguredAgents } from "./agents.js";
 import {
   readWorktimeDirectory,
@@ -68,14 +69,11 @@ export function createWorkspaceApp({
   });
   const authConfigured = !!(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
   const activeEnvironment = organizationIntegrations.activeEnvironment;
+  const advisor = advisorConfiguration(env);
   const sessionCapabilities = {
     google_enabled: authConfigured || !!authFactory,
     demo_enabled: activeEnvironment === "staging",
-    advisor_enabled: !!(
-      env.ADVISOR_API_KEY &&
-      env.ADVISOR_MODEL &&
-      env.ADVISOR_API_ORIGIN
-    ),
+    advisor_enabled: advisor.enabled,
     billing_enabled: false,
   };
   const app = express();
@@ -423,25 +421,15 @@ export function createWorkspaceApp({
       })
       .strict()
       .parse(req.body);
-    const base = env.ADVISOR_API_ORIGIN
-      ? new URL(env.ADVISOR_API_ORIGIN)
-      : null;
-    if (base) {
-      safeOrigin(base.origin);
-      if (base.search || base.hash || base.username || base.password)
-        throw new Error("Invalid Advisor endpoint.");
-    }
     res.json(
       await answerAdvisor({
+        ...advisor,
         message: input.message,
         requisitionId: input.requisition_id,
         member: req.workspaceMember,
         negotiator,
         gateway,
         agentId: input.agent_id,
-        model: env.ADVISOR_MODEL,
-        apiKey: env.ADVISOR_API_KEY,
-        origin: base ? base.origin + base.pathname.replace(/\/$/, "") : "",
         fetcher,
       }),
     );

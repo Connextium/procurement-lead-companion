@@ -2,6 +2,8 @@
 
 An agent profile is an operator-approved identity, instruction set and tool policy. It can use the existing negotiation service, an additional MCP service, or both. The language model interprets the selected profile; MCP supplies its tools. Registering an MCP endpoint does not deploy a new model or grant access by itself.
 
+The model provider is configured separately on the gateway. Select Google Gemini with `ADVISOR_PROVIDER=gemini` and a server-only `GEMINI_API_KEY`; `GEMINI_MODEL` selects the model. All profiles share this connection. Agent entries do not accept model/provider/API-key fields. See [Google Gemini setup](GEMINI_SETUP.md) for the full configuration and Document Reviewer workflow.
+
 ## Configuration
 
 Use exactly one registry source:
