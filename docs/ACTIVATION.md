@@ -64,6 +64,10 @@ The gateway requests short-lived bearer tokens and checks role scope. Result rea
 
 ## Advisor model
 
+For Google Gemini, set `ADVISOR_PROVIDER=gemini`, a server-only `GEMINI_API_KEY`, and optionally `GEMINI_MODEL` (defaults to `gemini-4-hydrogen`). The gateway uses Google's fixed OpenAI-compatible endpoint and does not use the existing `ADVISOR_API_*` or `ADVISOR_MODEL` settings in Gemini mode. All agent profiles share the selected provider connection. See the [Gemini setup and document-review guide](GEMINI_SETUP.md) for Vercel configuration, registry JSON and verification.
+
+For the existing provider, leave `ADVISOR_PROVIDER` unset or use `openai-compatible`.
+
 Set `ADVISOR_API_ORIGIN` to an HTTPS OpenAI-compatible API base such as `https://api.openai.com/v1`, `ADVISOR_API_KEY` to a server-only key and `ADVISOR_MODEL` to an available tool-calling model. The model must support Chat Completions function tools and `max_completion_tokens`. The user question, authorized tool results and requested document excerpts may be sent to that provider. Agree the provider, residency, retention and commercial data policy before connecting confidential procurement records.
 
 This first implementation does not silently choose a paid model. If the model is unconfigured, chat returns a clear setup response and forms remain separate. Additional MCP agents use the [registry contract](AGENT_REGISTRY.md).

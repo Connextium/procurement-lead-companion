@@ -58,6 +58,8 @@ export async function answerAdvisor({
   model,
   apiKey,
   origin,
+  provider = "openai-compatible",
+  maxCompletionTokens = 900,
   fetcher = fetch,
 }) {
   if (!apiKey || !model)
@@ -99,19 +101,42 @@ export async function answerAdvisor({
         ...(tools.length
           ? { tools, tool_choice: round === 2 ? "none" : "auto" }
           : {}),
-        max_completion_tokens: 900,
+        ...(provider === "gemini"
+          ? { max_tokens: maxCompletionTokens, reasoning_effort: "low" }
+          : { max_completion_tokens: maxCompletionTokens }),
       }),
       signal: AbortSignal.timeout(45000),
       redirect: "error",
     });
-    if (!r.ok)
+    if (!r.ok) {
+      await r.body?.cancel();
+      if (r.status === 401 || r.status === 403)
+        throw new AppError(
+          502,
+          "advisor_model_auth_failed",
+          "The Advisor model credentials were rejected. Check the server API key and model access.",
+        );
+      if (r.status === 429)
+        throw new AppError(
+          429,
+          "advisor_rate_limited",
+          "The Advisor model's quota or rate limit was reached. Check the provider account or try again later.",
+        );
       throw new AppError(
         502,
         "advisor_unavailable",
         "The Advisor could not answer right now.",
       );
+    }
     const data = await r.json();
-    const reply = data.choices?.[0]?.message;
+    const choice = data.choices?.[0];
+    if (choice?.finish_reason === "length")
+      throw new AppError(
+        502,
+        "advisor_incomplete",
+        "The Advisor reached its response limit. Ask about one document or a narrower question.",
+      );
+    const reply = choice?.message;
     if (!reply)
       throw new AppError(
         502,
@@ -123,6 +148,7 @@ export async function answerAdvisor({
         text: reply.content ?? "I could not produce an answer.",
         tools_used: calls,
       };
+    // Preserve the full response, including Gemini thought signatures, in this request's tool history.
     messages.push(reply);
     for (const t of reply.tool_calls) {
       if (++calls > 6)
