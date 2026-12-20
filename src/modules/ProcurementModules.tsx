@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import type { ProcurementDraft } from "../private-space";
 import {
   Plus,
   Package,
@@ -30,6 +31,9 @@ type Props = {
   createRequest: number;
   onCreateHandled: () => void;
   busyChange: (busy: boolean) => void;
+  initialDraft?: ProcurementDraft;
+  onSaveDraft?: (draft: ProcurementDraft) => void;
+  blocked?: boolean;
 };
 const initial: ProcurementData = {
   products: [],
@@ -48,11 +52,15 @@ export default function ProcurementModules({
   createRequest,
   onCreateHandled,
   busyChange,
+  initialDraft,
+  onSaveDraft,
+  blocked = false,
 }: Props) {
+  const draft = initialDraft?.page === page ? initialDraft : undefined;
   const service = useMemo(() => adapter.procurement(member), [adapter, member]);
   const [data, setData] = useState(initial),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
+    [operationBusy, setBusy] = useState(false),
     [loaded, setLoaded] = useState(false),
     [notice, setNotice] = useState("");
   const [form, setForm] = useState<
@@ -64,29 +72,38 @@ export default function ProcurementModules({
     | "close"
     | "reopen"
     | null
-  >(null);
+  >(draft?.form ?? null);
   const [product, setProduct] = useState<Product | null>(null),
-    [eventId, setEventId] = useState<string | null>(null),
-    [search, setSearch] = useState("");
-  const [fields, setFields] = useState({
-    code: "",
-    name: "",
-    specification: "",
-    reason: "",
-    email: "",
-    title: "",
-    requirements: "",
-    relationship_id: "",
-    buyer_mandate: "",
-    buyer_opening_ask: "",
-    max_rounds: 6,
-  });
-  const [lines, setLines] = useState([
-      { product_id: "", revision_id: "", quantity: 1, unit: "units" },
-    ]),
-    [suppliers, setSuppliers] = useState<string[]>([]);
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+    [eventId, setEventId] = useState<string | null>(draft?.eventId ?? null),
+    [search, setSearch] = useState(draft?.search ?? "");
+  const [fields, setFields] = useState(
+    draft?.fields ?? {
+      code: "",
+      name: "",
+      specification: "",
+      reason: "",
+      email: "",
+      title: "",
+      requirements: "",
+      relationship_id: "",
+      buyer_mandate: "",
+      buyer_opening_ask: "",
+      max_rounds: 6,
+    },
+  );
+  const [lines, setLines] = useState(
+      draft?.lines ?? [
+        { product_id: "", revision_id: "", quantity: 1, unit: "units" },
+      ],
+    ),
+    [suppliers, setSuppliers] = useState<string[]>(draft?.suppliers ?? []);
+  const [requestId, setRequestId] = useState(
+    () => draft?.requestId ?? crypto.randomUUID(),
+  );
+  const previousPage = useRef(page);
+  const restoredProduct = useRef(draft?.productId);
   const buyer = member.scope === "buyer";
+  const busy = operationBusy || blocked;
   const oauthRole = buyer ? "Buyer" : "Supplier";
   const connected = member.negotiation_connected !== false;
   const event = data.events.find((e) => e.id === eventId);
@@ -125,8 +142,42 @@ export default function ProcurementModules({
     };
   }, [service, page]);
   useEffect(() => {
-    setForm(null);
+    if (previousPage.current !== page) setForm(null);
+    previousPage.current = page;
   }, [page]);
+  useEffect(() => {
+    if (loaded && restoredProduct.current) {
+      setProduct(
+        data.products.find((value) => value.id === restoredProduct.current) ??
+          null,
+      );
+      restoredProduct.current = null;
+    }
+  }, [loaded, data.products]);
+  useEffect(() => {
+    onSaveDraft?.({
+      page,
+      form,
+      productId: product?.id ?? restoredProduct.current ?? null,
+      eventId,
+      search,
+      fields,
+      lines,
+      suppliers,
+      requestId,
+    });
+  }, [
+    page,
+    form,
+    product?.id,
+    eventId,
+    search,
+    fields,
+    lines,
+    suppliers,
+    requestId,
+    onSaveDraft,
+  ]);
   useEffect(() => {
     if (createRequest > 0) {
       newEvent();

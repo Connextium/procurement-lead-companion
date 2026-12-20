@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   BookOpen,
   BriefcaseBusiness,
@@ -21,7 +28,11 @@ import {
   X,
 } from "lucide-react";
 import Brand from "./Brand";
-import Workplace, { type AdvisorLayout } from "./App";
+import Workplace, { type AdvisorLayout, type WorkplaceProps } from "./App";
+import PrivateWorkplace, {
+  PrivatePersistenceUnavailable,
+  type NavigationGuard,
+} from "./PrivateWorkplace";
 import { SettingsPage } from "./OrganizationIntegrations";
 import { createLiveAdapter, signedOutSession } from "./api";
 import { createSampleAdapter } from "./sample";
@@ -113,6 +124,15 @@ export default function Entry() {
         : "",
     );
   const [memberKey, setMemberKey] = useState("");
+  const [logoutPending, setLogoutPending] = useState(false);
+  const navigationGuard = useRef<NavigationGuard>(null);
+  const persistenceModes = useRef(
+    new Map<string, "disabled" | "available" | "unavailable">(),
+  );
+  const lastHash = useRef(location.hash);
+  const registerNavigationGuard = useCallback((guard: NavigationGuard) => {
+    navigationGuard.current = guard;
+  }, []);
   const [advisorPreference, setAdvisorPreference] = useState<{
     userId: string;
     layout: AdvisorLayout;
@@ -122,7 +142,11 @@ export default function Entry() {
   const demo = demoEnabled ? demoSession : null;
   const session = demo?.session ?? (demoBuild ? signedOutSession : liveSession);
   const adapter = demo?.adapter ?? liveAdapter;
-  const member = session?.memberships.find((m) => m.key === memberKey);
+  const selectedMember = session?.memberships.find((m) => m.key === memberKey);
+  const member = useMemo(
+    () => selectedMember,
+    [JSON.stringify(selectedMember)],
+  );
   const signedIn = !!session?.user;
   const stage = entryStage(route, signedIn, !!member);
   const spaceStore = useMemo(
@@ -133,6 +157,10 @@ export default function Entry() {
       ),
     [session?.user?.id, adapter.sample],
   );
+  useEffect(() => () => spaceStore.clearMemory(), [spaceStore]);
+  useEffect(() => {
+    spaceStore.retain(session.memberships);
+  }, [spaceStore, session.memberships]);
   useEffect(() => {
     const url = new URL(location.href);
     if (url.searchParams.get("auth") === "failed") {
@@ -140,6 +168,19 @@ export default function Entry() {
       history.replaceState(history.state, "", url);
     }
     const update = () => {
+      if (
+        navigationGuard.current &&
+        readRoute(location.hash).kind !== "workplace"
+      ) {
+        const destination = location.hash;
+        window.history.replaceState(window.history.state, "", lastHash.current);
+        navigationGuard.current(() => {
+          navigationGuard.current = null;
+          navigate(destination.replace(/^#/, ""));
+        });
+        return;
+      }
+      lastHash.current = location.hash;
       setRoute(readRoute(location.hash));
       setError("");
     };
@@ -216,31 +257,57 @@ export default function Entry() {
       saveDemoSession(sessionStorage, auth);
       setDemoSession({ ...demo, auth });
     }
-    navigate(`/app/${spaceStore.read(next).page}`);
+    navigate(
+      `/app/${!adapter.sample && session.private_persistence?.status === "available" ? "home" : spaceStore.read(next).page}`,
+    );
   }
-  async function refreshLiveSession() {
+  const refreshLiveSession = useCallback(async () => {
     const userId = liveSession.user?.id;
     const next = await liveAdapter.session();
     setLiveSession((previous) =>
       previous.user?.id === userId ? next : previous,
     );
-  }
+  }, [liveAdapter, liveSession.user?.id]);
+  useEffect(() => {
+    if (demo || !liveSession.user) return;
+    const refresh = () => {
+      if (!document.hidden) void refreshLiveSession().catch(() => {});
+    };
+    window.addEventListener("focus", refresh);
+    const timer = window.setInterval(refresh, 60000);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(timer);
+    };
+  }, [demo, liveSession.user?.id, refreshLiveSession]);
   async function signOut() {
+    navigationGuard.current = null;
+    persistenceModes.current.clear();
+    spaceStore.clearMemory();
+    setAdvisorPreference(null);
+    setMemberKey("");
     if (demo) {
       clearDemoSession(sessionStorage);
       setDemoSession(null);
     } else {
-      await liveAdapter.logout();
       setLiveSession((previous) => ({
         ...previous,
         user: null,
         memberships: [],
       }));
     }
-    spaceStore.clearMemory();
-    setAdvisorPreference(null);
-    setMemberKey("");
     navigate("/login");
+    if (!demo) {
+      setLogoutPending(true);
+      try {
+        await liveAdapter.logout();
+        setLogoutPending(false);
+      } catch {
+        setError(
+          "Your private work is closed, but server sign-out could not be confirmed. Retry signing out before sharing this device.",
+        );
+      }
+    }
   }
   const openWorkplace = () => navigate(signedIn ? "/workspaces" : "/login");
   useEffect(() => {
@@ -252,27 +319,67 @@ export default function Entry() {
   }, [stage]);
   if (stage === "workplace" && signedIn && member && session) {
     const userId = session.user!.id;
+    const workplace: WorkplaceProps = {
+      adapter,
+      session,
+      member,
+      advisorLayout:
+        advisorPreference?.userId === userId
+          ? advisorPreference.layout
+          : "docked",
+      onAdvisorLayoutChange: (layout) =>
+        setAdvisorPreference({ userId, layout }),
+      initialState: spaceStore.read(member),
+      onSaveState: (snapshot) => spaceStore.write(member, snapshot),
+      onChangeSpace: chooseSpace,
+      onChooseWorkspace: () => navigate("/workspaces"),
+      onSignOut: signOut,
+      settingsActions: !demo ? liveAdapter.integrationActions : undefined,
+      onSettingsRefresh: refreshLiveSession,
+    };
+    const identity = privateSpaceKey(userId, member);
+    const offeredMode = session.private_persistence?.status ?? "disabled";
+    if (
+      !persistenceModes.current.has(identity) ||
+      persistenceModes.current.get(identity) === "unavailable"
+    )
+      persistenceModes.current.set(identity, offeredMode);
+    const mode = persistenceModes.current.get(identity);
+    if (!adapter.sample && mode === "unavailable")
+      return (
+        <PrivatePersistenceUnavailable
+          onRetry={refreshLiveSession}
+          onBack={workplace.onChooseWorkspace}
+          onSignOut={signOut}
+        />
+      );
+    if (!adapter.sample && mode === "available")
+      return (
+        <PrivateWorkplace
+          {...workplace}
+          key={identity}
+          onNavigationGuard={registerNavigationGuard}
+        />
+      );
     return (
       <Workplace
-        key={privateSpaceKey(userId, member)}
-        adapter={adapter}
-        session={session}
-        member={member}
-        advisorLayout={
-          advisorPreference?.userId === userId
-            ? advisorPreference.layout
-            : "docked"
+        {...workplace}
+        key={identity}
+        privateStatus={
+          !adapter.sample ? (
+            <div className="private-save-status">
+              <span>
+                <ShieldCheck size={14} />
+                <strong>Session only</strong>
+                <span>
+                  {offeredMode === "available"
+                    ? "This tab remains in session mode. Reload opens saved private work; session drafts are not imported automatically."
+                    : "Private saving is not enabled for this deployment."}
+                </span>
+              </span>
+            </div>
+          ) : undefined
         }
-        onAdvisorLayoutChange={(layout) =>
-          setAdvisorPreference({ userId, layout })
-        }
-        initialState={spaceStore.read(member)}
-        onSaveState={(snapshot) => spaceStore.write(member, snapshot)}
-        onChangeSpace={chooseSpace}
-        onChooseWorkspace={() => navigate("/workspaces")}
-        onSignOut={signOut}
-        settingsActions={!demo ? liveAdapter.integrationActions : undefined}
-        onSettingsRefresh={refreshLiveSession}
       />
     );
   }
@@ -302,17 +409,24 @@ export default function Entry() {
           Opening your workplace…
         </div>
       ) : stage === "login" ? (
-        <Login
-          demoBuild={demoBuild}
-          demoEnabled={demoEnabled}
-          googleEnabled={liveSession.google_enabled}
-          checkingSession={loading}
-          signedIn={signedIn}
-          busy={signingIn}
-          onDemo={() => void simulateLogin()}
-          onOpen={() => navigate("/workspaces")}
-          error={error}
-        />
+        <>
+          <Login
+            demoBuild={demoBuild}
+            demoEnabled={demoEnabled}
+            googleEnabled={liveSession.google_enabled}
+            checkingSession={loading}
+            signedIn={signedIn}
+            busy={signingIn}
+            onDemo={() => void simulateLogin()}
+            onOpen={() => navigate("/workspaces")}
+            error={error}
+          />
+          {logoutPending && (
+            <button className="soft-button" onClick={() => void signOut()}>
+              Retry sign out
+            </button>
+          )}
+        </>
       ) : stage === "settings" && session?.user ? (
         demo ? (
           <section className="settings-page">

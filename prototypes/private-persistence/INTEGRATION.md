@@ -1,5 +1,7 @@
 # Proposed API and Companion integration
 
+The connected UI/API integration is now implemented behind a deployment gate. See [the current setup, routes and rollout limits](../../docs/PRIVATE_PERSISTENCE.md). This document preserves the original proposal and standalone prototype endpoint contract. Shared encryption/service modules now live under `server/private-persistence/`, with compatibility exports here.
+
 This is a proposal with an executable service/adapter, not a change to the live UI. Paths are intentionally prefixed `prototype`.
 
 ## HTTP contract

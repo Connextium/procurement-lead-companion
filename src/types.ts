@@ -94,6 +94,7 @@ export type Session = {
   demo_enabled: boolean;
   advisor_enabled: boolean;
   billing_enabled: boolean;
+  private_persistence?: { status: "disabled" | "available" | "unavailable" };
   workspace_directory?: WorkspaceDirectory;
 };
 export type Requisition = {

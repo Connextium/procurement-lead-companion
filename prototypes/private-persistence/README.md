@@ -2,7 +2,7 @@
 
 Design and executable prototype for [issue #2](https://github.com/Connextium/procurement-lead-companion/issues/2). Reviewed against Companion `main` at `df391de4f66c2e66337aa42a3e5b54708b3546cb` on December 17, 2026.
 
-All changes live in this directory. The production gateway, React entry point, normal migration directory and deployment configuration are unchanged. No production data, credentials or services are used by the tests.
+PR #10 originally kept all changes isolated in this directory. The subsequent [gated UI integration](../../docs/PRIVATE_PERSISTENCE.md) promotes its shared service/encryption core, adds normal migrations and connects the React entry point. Compatibility exports retain the standalone prototype and its tests. The standalone server remains local/staging-only; no production data, credentials or services are used by its tests.
 
 ## Data boundaries
 

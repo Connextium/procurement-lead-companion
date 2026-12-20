@@ -6,7 +6,7 @@ Every Google-verified user can create a personal workspace or an organization fr
 
 Choose **Create workspace**, enter a name, select Buyer or Supplier, and leave the type set to **Personal workspace**. The person who creates it owns it. The owner can prepare a requisition or quote draft in the workspace.
 
-To convert it, create or select an organization you own and choose **Attach to organization** on the workspace card. The workspace keeps its ID, name, and role. Drafts in the current browser session follow the same workspace ID. After attachment, the owner can share the workspace and accept access requests.
+To convert it, create or select an organization you own and choose **Attach to organization** on the workspace card. The workspace keeps its ID, name, and role. Saved private contexts also bind their organization: the current persistence integration requires a coordinated rekey/migration before moving a workspace containing saved contexts, and refuses old-scope ciphertext. After attachment, the owner can share the workspace and accept access requests.
 
 ## Organization workspaces
 
@@ -25,7 +25,7 @@ The Companion database records organizations, organization memberships, workspac
 
 Personal workspaces and organizations awaiting an integration support drafting. A connected organization workspace sends live procurement requests using a server-side Negotiator credential for its organization and market role. The Negotiator API scopes records by organization and role. Two connected workspaces with the same organization and role can access the same negotiation records. Each party’s private brief is role-scoped, and the draft agreement is shared with the authorized parties on a case.
 
-Private drafts and Advisor context in live workspaces are keyed by user, workspace, and role in the current browser session. The demo stores synthetic context in browser storage. The [private workspace persistence milestone](RESERVED_TASKS.md) covers durable draft and conversation storage.
+Private drafts and Advisor context are keyed by user, workspace, organization and role. The opt-in [private persistence integration](PRIVATE_PERSISTENCE.md) restores encrypted snapshots before opening editors and autosaves with revision checks, visible acknowledgements and explicit conflict resolution. Disabled deployments show **Session only**. The demo stores only synthetic context in browser storage. Live private content never falls back to browser disk storage or the demo cache.
 
 ## Existing assignments and live procurement
 

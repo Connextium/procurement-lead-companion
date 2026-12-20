@@ -97,3 +97,7 @@ To enable invitation email, configure `RESEND_API_KEY` and a verified `RELATIONS
 ## Organization-owned OAuth2 and MCP settings
 
 Owners configure **two OAuth2 registrations and two MCP connectors** in **Settings** in the left navigation, or **Your organizations → Settings**. Apply the backend registration migration and deploy the backend first. Apply the Companion Auth migrations in the order listed in [Organization connections](ORGANIZATION_INTEGRATIONS.md). Configure the integration store, encryption key and matching server-only registration tokens on both services.
+
+## Private drafts and conversations
+
+The [private persistence integration](PRIVATE_PERSISTENCE.md) connects the UI to encrypted private snapshots behind `PRIVATE_PERSISTENCE_ENABLED`. Apply both `20261219000100_private_persistence.sql` and `20261219000200_private_workspace_heads.sql` to the Companion Auth database, provision a separate server key ring with `PRIVATE_PERSISTENCE_KEYS_JSON`/`PRIVATE_PERSISTENCE_ACTIVE_KEY`, and validate the staging workflow before setting the flag to `true` and redeploying. It does not require Negotiator OAuth setup to save private work. Merging code alone does not apply migrations or activate live persistence.

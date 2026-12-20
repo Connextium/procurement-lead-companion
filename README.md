@@ -45,7 +45,7 @@ The static review is not a live API deployment. For connected use, build with `V
 
 Buyer and Supplier are market-role contexts, separate from a person's identity and access permissions. Every active context comes from the verified user's membership list. The gateway resolves organization credentials and allowed MCP tools from that context; a UI label cannot grant another role or organization.
 
-The demo saves each user's workspace/role context in separate browser-local records. The connected foundation keeps context in memory during the page session and reads authoritative requisitions/documents from the existing API. Durable private conversations and drafts for live accounts require the server persistence milestone before production. See [the role-space model](docs/ROLE_SPACES.md).
+The demo saves synthetic context in separate browser-local records. The connected UI can hydrate and autosave encrypted private conversations, drafts and the active procurement editor through the gated [private persistence integration](docs/PRIVATE_PERSISTENCE.md). It shows acknowledged save status, explicit conflicts and expiry/reset controls. Deployments without that feature show **Session only**. Authoritative requisitions/documents remain in their existing API. See [the role-space model](docs/ROLE_SPACES.md).
 
 ## Configure more MCP agents
 
