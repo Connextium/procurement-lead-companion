@@ -790,7 +790,6 @@ body {
 .app .private-space-switch button[aria-pressed="true"] {
   color: var(--wc-accent);
   background: #edf3e9;
-  border-color: #cddbc9;
 }
 .app .sidebar,
 .app .advisor {
