@@ -1,7 +1,11 @@
 import { z } from "zod";
 import type { CreateInput, QuoteInput, Member } from "./types";
-import { privateSpaceKey, type AppPage, appPages } from "./workspaces.ts";
+import { privateSpaceKey, type AppPage } from "./workspaces.ts";
 import type { StoragePort } from "./demo-session";
+import {
+  snapshotSchema,
+  procurementDraftSchema,
+} from "../shared/private-space-schema.js";
 
 export type ChatMessage = {
   id: string;
@@ -28,54 +32,11 @@ export type PrivateSpaceState = {
   agentId: string;
   search: string;
   statusFilter: string;
+  procurement?: z.infer<typeof procurementDraftSchema>;
 };
-const message = z
-  .object({
-    id: z.string().max(80),
-    role: z.enum(["user", "assistant"]),
-    text: z.string().max(40000),
-    tools: z.number().optional(),
-    agentName: z.string().max(120).optional(),
-  })
-  .strict();
-const stateSchema = z
-  .object({
-    version: z.literal(1),
-    page: z.enum(appPages),
-    selectedId: z.string().max(160).optional(),
-    chat: z.array(message).max(100),
-    advisorThreads: z.record(z.string(), z.array(message).max(100)),
-    chatInput: z.string().max(4000),
-    advisorInput: z.string().max(4000),
-    create: z
-      .object({
-        supplier_org_id: z.string().max(100),
-        buyer_mandate: z.string().max(30000),
-        buyer_opening_ask: z.string().max(30000).optional(),
-        max_rounds: z.number(),
-        part_number: z.string().max(200).optional(),
-        item_specification: z.string().max(10000).optional(),
-      })
-      .strict(),
-    quoteDrafts: z.record(
-      z.string(),
-      z
-        .object({
-          supplier_mandate: z.string().max(30000),
-          supplier_opening_quote: z.string().max(30000),
-        })
-        .strict(),
-    ),
-    reviewNote: z.string().max(4000),
-    mandate: z.string().max(30000),
-    reviewCaseId: z.string().max(160).optional(),
-    reviewMode: z.enum(["approve", "renegotiate"]).optional(),
-    decisionKey: z.uuid().optional(),
-    agentId: z.string().max(40),
-    search: z.string().max(300),
-    statusFilter: z.string().max(80),
-  })
-  .strict();
+export type ProcurementDraft = z.infer<typeof procurementDraftSchema>;
+export const privateSpaceSchema = snapshotSchema;
+const stateSchema = snapshotSchema;
 export function emptyPrivateSpace(): PrivateSpaceState {
   return {
     version: 1,
@@ -148,6 +109,10 @@ export function createPrivateSpaceStore(
     },
     clearMemory() {
       cache.clear();
+    },
+    retain(members: Member[]) {
+      const allowed = new Set(members.map(key));
+      for (const id of cache.keys()) if (!allowed.has(id)) cache.delete(id);
     },
   };
 }

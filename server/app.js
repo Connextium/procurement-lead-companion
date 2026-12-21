@@ -22,6 +22,7 @@ import { createOrganizationIntegrations } from "./organization-connections.js";
 import { createNegotiator } from "./negotiator.js";
 import { answerAdvisor } from "./advisor.js";
 import { advisorConfiguration } from "./advisor-config.js";
+import { privatePersistence } from "./private-persistence.js";
 import { createAgentGateway, loadConfiguredAgents } from "./agents.js";
 import {
   readWorktimeDirectory,
@@ -69,6 +70,7 @@ export function createWorkspaceApp({
   });
   const authConfigured = !!(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
   const activeEnvironment = organizationIntegrations.activeEnvironment;
+  const persistence = privatePersistence(env, activeEnvironment);
   const advisor = advisorConfiguration(env);
   const sessionCapabilities = {
     google_enabled: authConfigured || !!authFactory,
@@ -93,11 +95,13 @@ export function createWorkspaceApp({
       res.set("Cache-Control", "private, no-store");
     next();
   });
+  app.use("/api/private-persistence", express.json({ limit: "768kb" }));
   app.use("/api", express.json({ limit: "64kb" }));
   app.use("/api", (req, res, next) => {
     if (
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      req.get("Origin") !== origin
+      (req.get("Origin") !== origin ||
+        req.get("Sec-Fetch-Site") === "cross-site")
     )
       return next(
         new AppError(
@@ -224,6 +228,7 @@ export function createWorkspaceApp({
         },
       }),
       ...sessionCapabilities,
+      private_persistence: await persistence.capability(client),
     });
   });
   app.get("/api/auth/google", async (req, res) => {
@@ -276,6 +281,7 @@ export function createWorkspaceApp({
     next();
   });
   registerWorkspaceRoutes(app);
+  persistence.register(app);
   organizationIntegrations.register(app);
   app.use("/api", async (req, res, next) => {
     const key = req.get("X-Workspace");

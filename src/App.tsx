@@ -187,18 +187,21 @@ function Empty({
     </div>
   );
 }
-function Modal({
+export function Modal({
   title: heading,
   subtitle,
   children,
   onClose,
+  dismissible = true,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   onClose: () => void;
+  dismissible?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     ref.current?.showModal();
     return () => ref.current?.close();
@@ -207,21 +210,26 @@ function Modal({
     <dialog
       className="modal"
       ref={ref}
-      onCancel={onClose}
-      aria-labelledby="modal-title"
+      onCancel={(event) => {
+        if (!dismissible) event.preventDefault();
+        else onClose();
+      }}
+      aria-labelledby={titleId}
     >
       <div className="modal-head">
         <div>
-          <h2 id="modal-title">{heading}</h2>
+          <h2 id={titleId}>{heading}</h2>
           {subtitle && <p>{subtitle}</p>}
         </div>
-        <button
-          className="icon-button"
-          onClick={onClose}
-          aria-label="Close dialog"
-        >
-          <X size={19} />
-        </button>
+        {dismissible && (
+          <button
+            className="icon-button"
+            onClick={onClose}
+            aria-label="Close dialog"
+          >
+            <X size={19} />
+          </button>
+        )}
       </div>
       {children}
     </dialog>
@@ -232,7 +240,7 @@ export type AdvisorLayout = "docked" | "floating";
 
 const advisorDockQuery = "(min-width: 1120px)";
 
-type WorkplaceProps = {
+export type WorkplaceProps = {
   adapter: Adapter;
   session: Session;
   member: Member;
@@ -245,6 +253,9 @@ type WorkplaceProps = {
   onSignOut: () => Promise<void>;
   initialState: PrivateSpaceState;
   onSaveState: (state: PrivateSpaceState) => void;
+  privateStatus?: ReactNode;
+  privateSaving?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 };
 export default function Workplace({
   adapter,
@@ -259,6 +270,9 @@ export default function Workplace({
   onSignOut,
   initialState,
   onSaveState,
+  privateStatus,
+  privateSaving = false,
+  onBusyChange,
 }: WorkplaceProps) {
   const sample = adapter.sample;
   const connected = member.negotiation_connected !== false;
@@ -269,6 +283,9 @@ export default function Workplace({
     [agents, setAgents] = useState<Agent[]>([]),
     [agentId, setAgentId] = useState(initialState.agentId);
   const [moduleCreate, setModuleCreate] = useState(0);
+  const [procurementDraft, setProcurementDraft] = useState(
+    initialState.procurement,
+  );
   const [page, setPage] = useState<AppPage>(() => {
     const route = readRoute(location.hash);
     return route.kind === "workplace" ? route.page : initialState.page;
@@ -278,7 +295,7 @@ export default function Workplace({
   );
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
+    [operationBusy, setBusy] = useState(false),
     [advisorOpen, setAdvisorOpen] = useState(canDockAdvisor),
     [mobileNav, setMobileNav] = useState(false),
     [modal, setModal] = useState<
@@ -310,6 +327,10 @@ export default function Workplace({
     [mandate, setMandate] = useState(initialState.mandate),
     [reviewCaseId, setReviewCaseId] = useState(initialState.reviewCaseId),
     [reviewMode, setReviewMode] = useState(initialState.reviewMode);
+  const busy = operationBusy || privateSaving;
+  useEffect(() => {
+    onBusyChange?.(operationBusy);
+  }, [operationBusy, onBusyChange]);
   const quoteKey = selected?.requisition_id ?? "workspace";
   const quote = quoteDrafts[quoteKey] ??
     quoteDrafts.workspace ?? {
@@ -397,6 +418,9 @@ export default function Workplace({
   }
   function openSourcing() {
     setSelected(null);
+    setProcurementDraft((draft) =>
+      draft && !draft.form ? { ...draft, eventId: null } : draft,
+    );
     go("sourcing");
   }
   useEffect(() => {
@@ -464,6 +488,7 @@ export default function Workplace({
       advisorInput,
       create,
       quoteDrafts,
+      procurement: procurementDraft,
       reviewNote,
       mandate,
       reviewCaseId,
@@ -483,6 +508,7 @@ export default function Workplace({
     advisorInput,
     create,
     quoteDrafts,
+    procurementDraft,
     reviewNote,
     mandate,
     reviewCaseId,
@@ -1050,6 +1076,9 @@ export default function Workplace({
           createRequest={moduleCreate}
           onCreateHandled={() => setModuleCreate(0)}
           busyChange={setBusy}
+          initialDraft={procurementDraft}
+          onSaveDraft={setProcurementDraft}
+          blocked={privateSaving}
         />
       );
 
@@ -1808,6 +1837,7 @@ export default function Workplace({
             )}
           </div>
         </header>
+        {privateStatus}
         <main id="workspace-main" className={`main main-${page}`} tabIndex={-1}>
           {sample && (
             <div className="sample-strip">

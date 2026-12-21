@@ -19,6 +19,8 @@ test("workspace and procurement database policies run against PostgreSQL", async
       "supabase/migrations/20261214000400_oauth_client_names.sql",
       "supabase/migrations/20261215000200_supplier_sourcing_events.sql",
       "supabase/migrations/20261215000300_organization_supplier_sourcing.sql",
+      "supabase/migrations/20261219000100_private_persistence.sql",
+      "supabase/migrations/20261219000200_private_workspace_heads.sql",
       "supabase/tests/workspaces.sql",
       "supabase/tests/procurement.sql",
       "supabase/tests/organization-integrations.sql",

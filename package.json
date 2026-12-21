@@ -10,9 +10,9 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "start": "node --env-file-if-exists=.env server/index.js",
-    "test": "node --experimental-strip-types --test test/*.test.js",
-    "format": "prettier --write src server shared test docs *.json *.js *.html *.md",
-    "format:check": "prettier --check src server shared test docs *.json *.js *.html *.md"
+    "test": "node --experimental-strip-types --test test/*.test.js prototypes/private-persistence/tests/*.test.js",
+    "format": "prettier --write src server shared test docs prototypes *.json *.js *.html *.md",
+    "format:check": "prettier --check src server shared test docs prototypes *.json *.js *.html *.md"
   },
   "dependencies": {
     "@fontsource/figtree": "^5.3.1",

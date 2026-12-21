@@ -41,7 +41,12 @@ export function selectSpace(
   return space;
 }
 export function privateSpaceKey(userId: string, member: Member): string {
-  return JSON.stringify([userId, workspaceId(member), member.scope]);
+  return JSON.stringify([
+    userId,
+    workspaceId(member),
+    member.org_id,
+    member.scope,
+  ]);
 }
 export const appPages = [
   "home",
