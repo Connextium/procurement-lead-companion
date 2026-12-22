@@ -36,6 +36,7 @@ import {
   LoaderCircle,
   Command,
   ExternalLink,
+  ShoppingBag,
   type LucideIcon,
 } from "lucide-react";
 import type {
@@ -54,6 +55,7 @@ import type {
 import { canCloseNegotiation } from "./types";
 
 import ProcurementModules from "./modules/ProcurementModules";
+import OrdersProof from "./edi/OrdersProof";
 import Brand from "./Brand";
 import NegotiationProgress from "./NegotiationProgress";
 import NegotiationStatus, { statusNames } from "./NegotiationStatus";
@@ -71,6 +73,7 @@ const navItems: { id: AppPage; label: string; icon: LucideIcon }[] = [
   { id: "home", label: "Home", icon: Command },
   { id: "chat", label: "Conversations", icon: MessageSquare },
   { id: "sourcing", label: "Sourcing", icon: Layers },
+  { id: "orders", label: "Orders · EDI proof", icon: ShoppingBag },
   { id: "products", label: "Products & specifications", icon: Layers },
   { id: "relationships", label: "Relationships", icon: Users },
   { id: "documents", label: "Documents", icon: FileText },
@@ -309,7 +312,8 @@ export default function Workplace({
       | "billing"
       | null
     >(null);
-  const advisorAvailable = connected && page !== "settings";
+  const advisorAvailable =
+    connected && page !== "settings" && page !== "orders";
   const advisorVisible = advisorAvailable && advisorOpen;
   const advisorDocked = canDockAdvisor && advisorLayout === "docked";
   const advisorLayoutAction = advisorDocked ? "Float Advisor" : "Dock Advisor";
@@ -1031,6 +1035,10 @@ export default function Workplace({
     );
   }
   function content() {
+    if (page === "orders")
+      return session.user ? (
+        <OrdersProof sample={sample} member={member} user={session.user} />
+      ) : null;
     if (page === "settings")
       return settingsActions ? (
         <SettingsPage
@@ -1724,6 +1732,10 @@ export default function Workplace({
           )}
           <nav aria-label="Main navigation">
             {navItems
+              .filter(
+                (item) =>
+                  item.id !== "orders" || (sample && member.scope === "buyer"),
+              )
               .filter(
                 (item) =>
                   connected ||
