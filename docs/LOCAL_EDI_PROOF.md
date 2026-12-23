@@ -6,6 +6,69 @@ It turns a synthetic sourcing baseline into a locally approved PO, generates an
 855 before commercial confirmation. It has no network calls, Orderful credentials,
 external supplier contact, ERP writes or payment capability.
 
+## System context and Orderful integration
+
+![Work Companion EDI system context: separate buyer and supplier boundaries, grey third-party applications, proposed Orderful exchange and built local supplier simulation](diagrams/Work_Companion_Orderful_EDI_System_Context.svg)
+
+[Open the SVG diagram](diagrams/Work_Companion_Orderful_EDI_System_Context.svg)
+or [download the PDF diagram](diagrams/Work_Companion_Orderful_EDI_System_Context.pdf).
+
+### Read the diagram
+
+- **Green application blocks** identify Work Companion and our local proof code.
+  The simulated supplier is part of the proof, not a connected supplier system.
+- **Grey blocks** identify people or applications outside our application:
+  the purchaser, Orderful, the optional buyer ERP, the supplier ERP/OMS and the
+  supplier order desk. Grey does not imply that buyer and supplier share access.
+- **Dashed arrows in the upper view** show the proposed Orderful integration.
+  **Solid arrows in the lower view** show the built browser-local proof on this
+  PR branch. The upper view is a design target, not an enabled external connection.
+
+### Proposed Orderful exchange
+
+| Participant or exchange                              | Responsibility and approval boundary                                                                                                                                                                   |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Purchaser and Work Companion                         | Prepare a versioned PO from released sourcing terms. The purchaser approves the exact version before release; an edit requires fresh approval.                                                         |
+| 850 Purchase Order: buyer to supplier                | A future server-side adapter submits the approved business document through Orderful's JSON API. Orderful validates, transforms and routes it to the configured supplier trading partner.              |
+| Supplier ERP/OMS and order desk                      | Receive the PO, check stock, price and delivery commitments, and release their own commercial response. Buyer approval cannot stand in for supplier acceptance.                                        |
+| 855 Purchase Order Acknowledgment: supplier to buyer | Retrieve the response through the configured API inbox or fetch path, then compare it with the released PO. Exact acceptance confirms the order; changed, partial or rejected terms open buyer review. |
+| Optional buyer ERP / purchasing system               | Supply authoritative PO identifiers, release decisions and receipt references when an ERP is introduced. Choose a single PO system of record for the integrated pilot.                                 |
+
+**Technical delivery and commercial acceptance are separate facts.** Orderful
+receiving or delivering a document does not establish that the supplier accepted
+the PO's quantities, prices or dates. Work Companion must preserve both statuses
+and route discrepancies to the purchaser.
+
+### Built local proof
+
+The lower view follows the current implementation: a demo purchaser approves a
+synthetic PO; Work Companion generates its test X12 and JSON 850; our simulated
+supplier reads the released JSON and returns a local 855. No Orderful, ERP or
+external supplier application participates. The source agreement is a seeded
+fixture, not an extraction from a live sourcing agreement.
+
+For the diagram's example, the CAD 4,000 PO receives an 855 proposing CAD 150 more
+and delivery five days later. Work Companion keeps the released PO unchanged and
+opens buyer review. The purchaser can request correction, reject the proposal or
+prepare a revised PO. A revision clears approval and needs fresh purchaser
+approval plus a new supplier acceptance before confirmation. The local replacement
+replay does not implement the production 860/865 change workflow.
+
+### Privacy and the integration gate
+
+The proposed design keeps buyer and supplier private contexts separate. Only
+released commercial terms cross their boundary; buyer mandates, internal limits
+and Advisor context stay private, as do supplier margin and capacity assumptions.
+The current proof uses synthetic data and browser-local isolation, as described
+under [Contracts and state](#contracts-and-state); it does not establish
+server-enforced purchasing authority or production privacy controls.
+
+Connecting Orderful requires a configured test trading relationship, a validated
+mapping to the selected API schema, server-side credentials and approval checks,
+durable order/receipt/audit records, and controlled retry and reconciliation.
+The existing local JSON is a proof contract and must not be treated as a certified
+Orderful payload.
+
 ## Run locally
 
 Use Node 24 and the repository's locked dependencies. Start the local gateway in
