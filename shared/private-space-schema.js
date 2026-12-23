@@ -56,6 +56,7 @@ export const snapshotSchema = z.strictObject({
     "chat",
     "requisitions",
     "sourcing",
+    "orders",
     "products",
     "relationships",
     "documents",

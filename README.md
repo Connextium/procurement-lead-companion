@@ -78,3 +78,7 @@ The interface uses a floating sidebar, neutral surfaces, rounded panels and rest
 ### Procurement modules
 
 Sourcing, Products & specifications, and role-specific Suppliers/Customers are described in [Procurement modules](docs/PROCUREMENT_MODULES.md), including migration, optional invitation email setup, session/document lineage, and operational limits. The demo supports the same workflow with synthetic data; connected modules use authenticated workspace storage.
+
+### Local EDI ordering proof
+
+Demo Buyer workspaces include **Orders · EDI proof**: approve a versioned synthetic PO, generate a test X12/JSON 850, receive a simulated supplier 855 and review changed terms before preparing a revised order. Exact, changed, partial and rejected responses are available. The [local walkthrough](docs/LOCAL_EDI_PROOF.md) explains setup, tab-local recovery, downloads and acceptance checks. This simulation has no Orderful connection or external ordering authority.

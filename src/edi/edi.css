@@ -1,0 +1,271 @@
+.edi-proof {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 22px 0 48px;
+}
+.edi-heading,
+.edi-card-head,
+.edi-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.edi-heading,
+.edi-card-head {
+  justify-content: space-between;
+}
+.edi-proof h1 {
+  font-size: clamp(24px, 3vw, 34px);
+  letter-spacing: -1px;
+  margin: 12px 0;
+}
+.edi-proof h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+.edi-proof h3 {
+  font-size: 16px;
+}
+.edi-proof p {
+  line-height: 1.65;
+  font-size: 14px;
+}
+.edi-proof .eyebrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.edi-scope-note {
+  background: #f3f4ef;
+  border: 1px solid #e2e6df;
+  border-radius: 12px;
+  padding: 14px 18px;
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 18px 0 0;
+}
+.edi-notice {
+  min-height: 24px;
+  color: #365b4b;
+  margin: 8px 0;
+}
+.edi-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid #e2e6df;
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+.edi-status-grid > div {
+  padding: 16px;
+  display: grid;
+  gap: 7px;
+  background: #fafbf8;
+}
+.edi-status-grid span {
+  font-size: 11px;
+  color: #657268;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+}
+.edi-status-grid strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.edi-status-grid .edi-status-review {
+  background: #fff3e7;
+  color: #874810;
+}
+.edi-card,
+.edi-review {
+  border: 1px solid #dfe5de;
+  border-radius: 14px;
+  padding: 22px;
+  margin: 18px 0;
+  background: #fff;
+}
+.edi-review {
+  background: #fff8ee;
+  border-color: #e8c99f;
+}
+.edi-badge {
+  font-size: 11px;
+  border-radius: 16px;
+  background: #eef2ec;
+  padding: 6px 10px;
+  color: #435d4f;
+}
+.edi-terms {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 16px 0 24px;
+}
+.edi-terms dt {
+  font-size: 11px;
+  color: #657268;
+  margin-bottom: 6px;
+}
+.edi-terms dd {
+  font-size: 13px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.edi-table-wrap {
+  overflow-x: auto;
+}
+.edi-proof table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+}
+.edi-proof th {
+  font-weight: 600;
+  background: #f5f7f3;
+  color: #536357;
+}
+.edi-proof th,
+.edi-proof td {
+  padding: 12px 10px;
+  border-bottom: 1px solid #e5e8e2;
+  white-space: nowrap;
+}
+.edi-total {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 4px;
+  font-size: 12px;
+}
+.edi-total strong {
+  font-size: 22px;
+}
+.edi-release-actions {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #e5e8e2;
+}
+.edi-proof .edi-caption {
+  font-size: 12px;
+  color: #626c61;
+}
+.edi-proof label {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+.edi-proof input,
+.edi-proof select,
+.edi-proof textarea {
+  color: inherit;
+  font: inherit;
+  border: 1px solid #cdd6ca;
+  border-radius: 8px;
+  background: #fff;
+  padding: 11px 12px;
+  min-width: 0;
+}
+.edi-proof input,
+.edi-proof textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.edi-proof textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+.edi-scenario {
+  flex: 1 1 260px;
+  max-width: 460px;
+}
+.edi-proof select {
+  max-width: 100%;
+}
+.edi-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.edi-editor {
+  border: 1px solid #dfe5de;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fafbf8;
+}
+.edi-proof .edi-actions {
+  align-items: end;
+}
+.edi-proof .edi-actions button {
+  min-height: 40px;
+}
+.edi-comparison {
+  margin-top: 22px;
+}
+.edi-match {
+  background: #edf5ed;
+  border-radius: 10px;
+  padding: 4px 16px;
+  margin-top: 20px;
+  color: #31523d;
+}
+.edi-match p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.edi-warning {
+  background: #fff3e7;
+  color: #874810;
+  padding: 12px;
+  border-radius: 8px;
+}
+.edi-proof summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.edi-proof pre {
+  overflow: auto;
+  max-height: 340px;
+  font-size: 11px;
+  background: #f6f7f4;
+  padding: 16px;
+  border-radius: 8px;
+}
+.edi-timeline {
+  padding-left: 20px;
+}
+.edi-timeline li {
+  padding: 12px 0;
+  font-size: 12px;
+}
+.edi-timeline span {
+  display: block;
+  color: #657268;
+  margin-top: 5px;
+}
+@media (max-width: 760px) {
+  .edi-status-grid,
+  .edi-terms,
+  .edi-fields {
+    grid-template-columns: 1fr;
+  }
+  .edi-card,
+  .edi-review {
+    padding: 16px;
+  }
+  .edi-proof .edi-actions {
+    align-items: stretch;
+  }
+  .edi-proof .edi-actions button {
+    white-space: normal;
+  }
+  .edi-proof .edi-scenario {
+    max-width: 100%;
+  }
+}

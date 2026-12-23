@@ -53,6 +53,7 @@ export const appPages = [
   "chat",
   "requisitions",
   "sourcing",
+  "orders",
   "products",
   "relationships",
   "documents",
