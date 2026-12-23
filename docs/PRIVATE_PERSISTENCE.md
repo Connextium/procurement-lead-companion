@@ -2,6 +2,49 @@
 
 The React interface now connects the merged PR #10 persistence prototype to the authenticated Work Companion gateway. This is an opt-in integration; merging the code does not enable storage for live users or apply database migrations.
 
+## Buyer and Supplier case
+
+This illustrative case follows the private draft persistence connected in [PR #12](https://github.com/Connextium/procurement-lead-companion/pull/12). It assumes the feature is enabled and ready. The sourcing event concerns **1,000 PCB-5410 units**.
+
+![Separate Buyer and Supplier privacy boundaries, showing authorization, encryption, encrypted storage, save acknowledgement and restoration after refresh](diagrams/Work_Companion_Buyer_Supplier_Draft_Persistence.svg)
+
+Open or download the diagram: [SVG](diagrams/Work_Companion_Buyer_Supplier_Draft_Persistence.svg) | [PDF](diagrams/Work_Companion_Buyer_Supplier_Draft_Persistence.pdf).
+
+The two lanes are logical privacy boundaries. They use the same Work Companion backend, server key ring and database tables. Each private context is bound to its signed-in user, organization, database workspace and Buyer/Supplier role.
+
+### Example drafts
+
+| Perspective | Private draft in this case                                                                                                                                                    |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Buyer       | A sourcing-event title, requirements, quantity of 1,000 units, selected suppliers, an opening request and a confidential `buyer_mandate` with a ceiling of **C$10 per unit**. |
+| Supplier    | A `supplier_opening_quote` of **C$9.80 per unit**, delivery terms, a confidential `supplier_mandate` with a minimum of **C$8.80 per unit**, and an optional signatory.        |
+
+The snapshot also retains supported conversations, unsent messages, review notes and the active procurement editor. Product/specification edits and unfinished relationship invitation forms can be part of that editor state. Only the active module editor is included.
+
+Generated Briefs and Draft Agreements continue through the existing document APIs. Private snapshots retain associated review inputs and selection context; document file bytes and document URLs are excluded.
+
+### Save: encrypt and acknowledge
+
+1. The UI collects the current workspace state. After approximately 900 ms without another edit, the save queue sends the snapshot over HTTPS; it waits for active model/procurement operations and serializes writes.
+2. The backend verifies the signed-in database session and live workspace membership. It derives the user, organization and role from that verified context.
+3. The backend splits the snapshot into two sections: **personal/UI context** (conversations, unsent inputs, review notes and interface state) and **commercial context** (Buyer creation inputs, Supplier quote drafts, mandates and the procurement editor). Both sections are private and encrypted.
+4. Each section receives a fresh random 32-byte data-encryption key. AES-256-GCM encrypts the section, and the server key ring protects its data key. Buyer and Supplier persistence share the deployment's server key ring; their payload data keys are generated independently. Encryption binds the environment namespace, user, organization, workspace, role, record, revision and section.
+5. Authorized database functions atomically save the encrypted sections and wrapped data keys with a revision check. `wc_persistence.records` holds the encrypted record, `wc_persistence.ui_heads` locates the user's current snapshot, and `wc_persistence.audit` records redacted operation metadata. The UI displays **Saved privately** after acknowledgement.
+
+The database stores ciphertext for the C$10 Buyer ceiling and C$8.80 Supplier minimum. User/workspace identifiers, organization, role, revision and expiry remain database metadata. The server key ring stays in Vercel's server-only environment settings; database persistence functions receive encrypted envelopes and wrapped data keys.
+
+### Refresh: restore the authorized context
+
+After **Saved privately** appears, and while the snapshot remains active:
+
+1. With a verified sign-in session, select the same workspace and perspective. The backend rechecks live membership and resolves that user's current snapshot.
+2. The backend uses the matching server key to unwrap the data keys, decrypts both sections with their context bindings, and validates the restored state.
+3. The UI hydrates the snapshot before opening its editors. The Buyer sees the C$10 ceiling in their draft; the Supplier sees their C$9.80 quote and C$8.80 minimum in their own context.
+
+Switching workspace or perspective first flushes pending changes, then loads the selected context. Failed or unacknowledged saves remain visible as unsaved work; a refresh does not turn them into a durable save.
+
+The backend is a trusted decryptor. Saving a draft does not submit a sourcing event, send a quote, share internal limits or automatically forward the saved snapshot to an LLM/MCP service. Submitted business records continue through their existing authorized APIs.
+
 ## User-visible behavior
 
 When enabled and ready, choosing a workspace loads the signed-in user's current encrypted snapshot before mounting its editors. A failed read cannot start an empty save. The snapshot restores conversations, case-specific Advisor threads, unsent messages, Buyer requisition drafts, Supplier quote drafts, review notes/mandates, the active procurement editor, agent, navigation and filters. Procurement editor drafts include sourcing-event fields/lines, product edits and relationship invitations. Selecting a saved event/product ID only selects a currently authorized resource; business records are read afresh through the existing procurement API.
