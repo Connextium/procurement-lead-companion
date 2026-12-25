@@ -79,4 +79,3 @@ The interface uses a floating sidebar, neutral surfaces, rounded panels and rest
 ### Procurement modules
 
 Sourcing, Products & specifications, and role-specific Suppliers/Customers are described in [Procurement modules](docs/PROCUREMENT_MODULES.md), including migration, optional invitation email setup, session/document lineage, and operational limits. The demo supports the same workflow with synthetic data; connected modules use authenticated workspace storage.
-
