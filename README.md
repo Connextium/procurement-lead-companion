@@ -69,6 +69,7 @@ Tests cover membership and origin checks, Google PKCE initiation, principal-spec
 
 - [Role spaces and persistence](docs/ROLE_SPACES.md)
 - [Architecture and API mapping](docs/ARCHITECTURE.md)
+- [Generative UI implementation plan](docs/GENERATIVE_UI_IMPLEMENTATION_PLAN.md)
 - [Google, organization and model activation](docs/ACTIVATION.md)
 - [Agent registry](docs/AGENT_REGISTRY.md)
 - [Stripe, credit ledger and production tasks](docs/RESERVED_TASKS.md)
@@ -78,3 +79,4 @@ The interface uses a floating sidebar, neutral surfaces, rounded panels and rest
 ### Procurement modules
 
 Sourcing, Products & specifications, and role-specific Suppliers/Customers are described in [Procurement modules](docs/PROCUREMENT_MODULES.md), including migration, optional invitation email setup, session/document lineage, and operational limits. The demo supports the same workflow with synthetic data; connected modules use authenticated workspace storage.
+
